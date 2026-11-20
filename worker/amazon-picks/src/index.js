@@ -4,9 +4,12 @@
 //   POST /event   - aggregate view/click counters per hour and pick. No identifiers.
 //   GET  /status  - operator view: last catalog refresh, active/bench pool, last rotation.
 //   cron 6-hourly - refreshes product facts from the Amazon Creators API.
-//   cron weekly   - rotatePool(): benches active picks nobody clicks, promotes bench picks.
+//   cron weekly   - rotatePool(): benches active picks nobody clicks, promotes bench picks
+//                   (off while the review loop manages the pool: setting auto_rotate = off).
+//   GET  /loop/pack  - everything the weekly review loop reads (private key).
+//   POST /loop/apply - the loop's changes: pool, words, photos, new picks, settings (private key).
 // Stores product facts and counts only. Nothing about visitors is ever recorded.
-import { CATALOG, POOL, ACTIVE_SIZE, hourIndex, scheduledPicks, pickUrl, tagFor, trackingTag, wordingFor, variantFor, photoFor, buttonArm, headingFor, BUTTON_TEST } from './catalog.js';
+import { POOL, ACTIVE_SIZE, hourIndex, scheduledPicks, pickUrl, tagFor, trackingTag, wordingFor, variantFor, photoFor, livePhotos, buttonArm, headingFor, isEvent, buildCatalog, BUTTON_TEST } from './catalog.js';
 import { renderDash } from './dash.js';
 
 const ORIGINS = new Set(['https://read-aloud.com', 'https://www.read-aloud.com']);
@@ -77,29 +80,52 @@ function shownHere(request, env) {
   const c = request.cf && request.cf.country;
   return !c || list.includes(c);
 }
-const byId = new Map(CATALOG.map(p => [p.id, p]));
-// Picks eligible for the weekly pool (dated event cards are never pooled).
-const poolById = new Map(POOL.map(p => [p.id, p]));
+// The catalog as it stands right now: the list in catalog.js with the review loop's rows from
+// pick_overrides merged in, plus the loop's settings. Read from D1 at most once a minute per
+// Worker instance. If the two tables do not exist yet, this is simply the plain catalog.
+//   st.catalog / st.pool (no dated event cards) / st.byId / st.poolById / st.settings / st.overrides
+//   st.productSlots - slots per hour kept for product cards (setting product_slots, 0-2).
+const STATE_TTL_MS = 60000;
+let stateCache = null;
+async function loadState(env, fresh) {
+  if (!fresh && stateCache && Date.now() - stateCache.at < STATE_TTL_MS) return stateCache;
+  const overrides = {}, settings = {};
+  if (env.DB) {
+    try {
+      const [o, s] = await env.DB.batch([
+        env.DB.prepare('SELECT id, json FROM pick_overrides'),
+        env.DB.prepare('SELECT key, value FROM pick_settings')]);
+      for (const r of o.results || []) { try { overrides[r.id] = JSON.parse(r.json); } catch (_) {} }
+      for (const r of s.results || []) settings[r.key] = r.value;
+    } catch (_) {}
+  }
+  stateCache = { at: Date.now(), overrides, settings, ...buildCatalog(overrides),
+    productSlots: Math.min(2, Math.max(0, Math.floor(Number(settings.product_slots)) || 0)) };
+  return stateCache;
+}
+const sched = (ms, active, st) => scheduledPicks(ms, active, { catalog: st.catalog, productSlots: st.productSlots });
 
 // The active picks, in a stable order. Catalog entries the pool table has never seen are
-// added to it (the first ACTIVE_SIZE ever seen become active, later ones join the bench).
-async function activePicks(env) {
+// added to it: on the very first run the first ACTIVE_SIZE become active; after that every
+// new pick joins the bench and waits to be promoted.
+async function activePicks(env, st) {
   if (!env.DB) return POOL.slice(0, ACTIVE_SIZE);
+  st = st || await loadState(env);
   const read = async () => (await env.DB.prepare('SELECT id, status, since FROM pick_pool').all()).results || [];
   let rows = await read();
   const known = new Set(rows.map(r => r.id));
-  const missing = POOL.filter(p => !known.has(p.id));
+  const missing = st.pool.filter(p => !known.has(p.id));
   if (missing.length) {
-    let activeCount = rows.filter(r => r.status === 'active').length;
+    const seeding = rows.length === 0;
     const now = Math.floor(Date.now() / 1000);
     await env.DB.batch(missing.map((p, i) => env.DB.prepare(
       'INSERT OR IGNORE INTO pick_pool (id, status, since) VALUES (?, ?, ?)'
-    ).bind(p.id, activeCount++ < ACTIVE_SIZE ? 'active' : 'bench', now + i)));
+    ).bind(p.id, seeding && i < ACTIVE_SIZE ? 'active' : 'bench', now + i)));
     rows = await read();
   }
-  const active = rows.filter(r => r.status === 'active' && poolById.has(r.id))
-    .sort((a, b) => a.since - b.since || (a.id < b.id ? -1 : 1)).map(r => poolById.get(r.id));
-  return active.length ? active : POOL.slice(0, ACTIVE_SIZE);
+  const active = rows.filter(r => r.status === 'active' && st.poolById.has(r.id))
+    .sort((a, b) => a.since - b.since || (a.id < b.id ? -1 : 1)).map(r => st.poolById.get(r.id));
+  return active.length ? active : st.pool.slice(0, ACTIVE_SIZE);
 }
 
 async function currentPicks(env, request, ctx) {
@@ -110,7 +136,8 @@ async function currentPicks(env, request, ctx) {
   // ready:false leaves the page's strip hidden, exactly as when the strip is switched off.
   if (!shownHere(request, env)) return json({ ready: false }, 200, headers);
   const now = Date.now();
-  const picks = scheduledPicks(now, await activePicks(env));
+  const st = await loadState(env);
+  const picks = sched(now, await activePicks(env, st), st);
   const facts = new Map();
   if (env.DB) {
     const asins = picks.filter(p => p.kind === 'asin').map(p => p.asin);
@@ -167,6 +194,8 @@ async function recordEvent(request, env, ctx) {
     return new Response('Invalid event', { status: 400, headers });
   }
   const now = Date.now();
+  const st = await loadState(env);
+  const byId = st.byId;
   // Gift guide page (11/13): its own counters, kept out of the per-pick tables so the strip's
   // click rates, weekly rotation and wording tests are untouched. Rows in pick_surface_events:
   //   'gifts'        view = guide opened, click = any Amazon link on it
@@ -185,8 +214,8 @@ async function recordEvent(request, env, ctx) {
     return new Response(null, { status: 204, headers });
   }
   // Only a pick on screen this hour or last hour (a page opened before the hour turned) counts.
-  const active = await activePicks(env);
-  const allowed = new Set([...scheduledPicks(now, active), ...scheduledPicks(now - 3600000, active)].map(p => p.id));
+  const active = await activePicks(env, st);
+  const allowed = new Set([...sched(now, active, st), ...sched(now - 3600000, active, st)].map(p => p.id));
   if (!allowed.has(body.pick)) return new Response(null, { status: 204, headers });
   // Cards that lead to Amazon count as view/click; the card for our own gift guide separately.
   tallyAudience(request, env, ctx, ((byId.get(body.pick) || {}).kind === 'page' ? 'page_' : '') + body.event);
@@ -247,7 +276,8 @@ async function pruneVariants(env) {
   if (!env.DB) return;
   const now = Date.now(), nowS = Math.floor(now / 1000);
   const retired = await retiredVariants(env);
-  for (const p of CATALOG.filter(x => x.test && now < Date.parse(x.test.until))) {
+  const st = await loadState(env, true);
+  for (const p of st.catalog.filter(x => x.test && now < Date.parse(x.test.until))) {
     const live = p.test.variants.filter(v => !retired.has(p.id + ':' + v.id));
     if (live.length <= VARIANT_FLOOR) continue;
     const recent = await env.DB.prepare(
@@ -295,7 +325,11 @@ async function rotatePool(env) {
   const log = (status, detail) => env.DB.prepare(
     'INSERT INTO pick_rotations (ran_at, status, detail) VALUES (?, ?, ?)'
   ).bind(nowS, status, detail || null).run();
-  const active = await activePicks(env);
+  const st = await loadState(env, true);
+  const poolById = st.poolById;
+  // The review loop decides the pool itself; this mechanical rule stays off while it does.
+  if (st.settings.auto_rotate === 'off') { await log('skipped', 'the review loop manages the pool (auto_rotate off)'); return; }
+  const active = await activePicks(env, st);
   const stats = await weekStats(env, hourIndex(Date.now()) - 7 * 24);
   const judged = active.filter(p => !p.keep)
     .map(p => ({ id: p.id, ...(stats[p.id] || { views: 0, clicks: 0 }) }))
@@ -418,14 +452,17 @@ async function refreshCatalog(env) {
 async function status(env) {
   if (!env.DB) return json({ refresh: null }, 503);
   const refresh = await env.DB.prepare('SELECT ran_at, status, detail FROM pick_refresh WHERE id = 1').first();
-  const active = await activePicks(env);
+  const st = await loadState(env);
+  const poolById = st.poolById;
+  const active = await activePicks(env, st);
   const bench = ((await env.DB.prepare("SELECT id FROM pick_pool WHERE status = 'bench' ORDER BY since ASC, id ASC").all()).results || [])
     .map(r => r.id).filter(id => poolById.has(id));
   const stats = await weekStats(env, hourIndex(Date.now()) - 7 * 24);
   const rotation = await env.DB.prepare('SELECT ran_at, status, detail FROM pick_rotations ORDER BY ran_at DESC LIMIT 1').first();
   return json({
     refresh: refresh || null,
-    rules: { active_size: ACTIVE_SIZE, rotate_n: ROTATE_N, min_views: MIN_VIEWS, retire_below_median: RETIRE_BELOW, cron: ROTATE_CRON },
+    rules: { active_size: ACTIVE_SIZE, rotate_n: ROTATE_N, min_views: MIN_VIEWS, retire_below_median: RETIRE_BELOW, cron: ROTATE_CRON,
+      auto_rotate: st.settings.auto_rotate || 'on', product_slots: st.productSlots },
     active: active.map(p => ({ id: p.id, keep: !!p.keep, tag: tagFor(p, env), own_tag: tagFor(p, env) === trackingTag(p), week: stats[p.id] || { views: 0, clicks: 0 } })),
     bench,
     last_rotation: rotation || null
@@ -461,8 +498,10 @@ async function dashData(env) {
   const now = Date.now();
   const retired = await retiredVariants(env);
   const hour = hourIndex(now);
-  const active = await activePicks(env);
-  const picks = scheduledPicks(now, active);
+  const st = await loadState(env, true);
+  const poolById = st.poolById;
+  const active = await activePicks(env, st);
+  const picks = sched(now, active, st);
   const agg = rowsIn => {
     const out = {};
     for (const r of rowsIn) {
@@ -493,7 +532,7 @@ async function dashData(env) {
       return { id: p.id, ...wordingFor(p, now, retired), url: pickUrl(p, tagFor(p, env)), photo, image: SITE_PHOTO + p.id + '-' + photo + '.jpg' };
     }),
     test: await (async () => {
-      const p = CATALOG.find(x => x.test && variantFor(x, now, retired));
+      const p = st.catalog.find(x => x.test && variantFor(x, now, retired));
       if (!p) return null;
       const got = agg(await sums(env, 'SELECT variant AS key, event, SUM(count) AS n FROM pick_variant_events WHERE pick = ? GROUP BY variant, event', p.id));
       const live = variantFor(p, now, retired).id;
@@ -511,10 +550,179 @@ async function dashData(env) {
     hourly: Object.entries(hourly).sort((a, b) => Number(b[0]) - Number(a[0]))
       .map(([h, c]) => ({ label: etTime(Number(h) * 3600000, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }), ...c })),
     bench,
+    // The review loop's last run, written by the loop itself (setting loop_last, JSON).
+    loop: (() => { try { return st.settings.loop_last ? JSON.parse(st.settings.loop_last) : null; } catch (_) { return null; } })(),
     refresh: refresh ? { ...refresh, when: etStamp(refresh.ran_at * 1000) } : null,
     rotation: rotation ? { ...rotation, when: etStamp(rotation.ran_at * 1000) } : null
   };
 }
+// ---- review loop (11/19) -------------------------------------------------------------------
+// A weekly review on Nick's PC reads GET /loop/pack, decides what to change, and sends the
+// changes to POST /loop/apply. Both need a private key (Worker secret LOOP_KEY; the pack also
+// opens with DASH_KEY). Aggregate counts only, as everywhere else in this Worker.
+// The loop's own checks live with the loop; the checks here are the ones that must hold no
+// matter who calls: our own words only (no prices, ratings or review claims), buttons on
+// Amazon cards name Amazon, Audible is never benched, ids and listings are well-formed.
+const BAD_WORDS = /\$|\d\s*%|★|best.?sell|#\s*1\b|\bstars?\b|\brated\b|\bratings?\b|\breviews?\b/i;
+const wordsOk = (s, max) => typeof s === 'string' && s.trim().length >= 3 && s.length <= max && !BAD_WORDS.test(s);
+const ASIN = /^[A-Z0-9]{10}$/;
+const LOOP_SETTINGS = {
+  product_slots: v => ['0', '1', '2'].includes(v),
+  auto_rotate: v => v === 'on' || v === 'off',
+  loop_last: v => v.length <= 8000
+};
+
+async function packData(env, days) {
+  const st = await loadState(env, true);
+  const now = Date.now(), hour = hourIndex(now), since = hour - days * 24;
+  const q = (sql, ...args) => sums(env, sql, ...args);
+  const active = await activePicks(env, st);
+  const pool = new Map((await q('SELECT id, status, since FROM pick_pool')).map(r => [r.id, r]));
+  const retired = await retiredVariants(env);
+  return {
+    as_of: new Date(now).toISOString(), hour, day: Math.floor(hour / 24), days,
+    tag: env.PARTNER_TAG, show_countries: env.SHOW_COUNTRIES || '',
+    settings: Object.fromEntries(Object.entries(st.settings).filter(([k]) => k !== 'loop_last')),
+    overrides: st.overrides,
+    on_now: sched(now, active, st).map(p => p.id),
+    catalog: st.catalog.map(p => {
+      const row = pool.get(p.id);
+      const live = isEvent(p) && now >= Date.parse(p.showFrom) && now < Date.parse(p.showUntil);
+      return {
+        id: p.id, kind: p.kind, asin: p.asin, query: p.query, url: p.url, title: p.title, hook: p.hook,
+        photos: livePhotos(p), keep: !!p.keep, featuredUntil: p.featuredUntil, showFrom: p.showFrom, showUntil: p.showUntil,
+        status: isEvent(p) ? (live ? 'event_live' : 'event_off') : (row ? row.status : 'bench'),
+        since: row ? row.since : null, added_by_loop: !!(st.overrides[p.id] && st.overrides[p.id].added),
+        test: p.test ? { id: p.test.id, until: p.test.until,
+          variants: p.test.variants.map(v => ({ ...v, retired: retired.has(p.id + ':' + v.id) })) } : undefined
+      };
+    }),
+    // All counts are per UTC day (day = hour index / 24).
+    daily: await q('SELECT hour / 24 AS day, pick, event, SUM(count) AS n FROM pick_events WHERE hour >= ? GROUP BY hour / 24, pick, event', since),
+    variants: await q('SELECT hour / 24 AS day, pick, variant, event, SUM(count) AS n FROM pick_variant_events WHERE hour >= ? GROUP BY hour / 24, pick, variant, event', since),
+    variants_all: await q('SELECT pick, variant, event, SUM(count) AS n FROM pick_variant_events GROUP BY pick, variant, event'),
+    photos: await q('SELECT pick, photo, event, SUM(count) AS n FROM pick_photo_events WHERE hour >= ? GROUP BY pick, photo, event', since),
+    surfaces: await q('SELECT hour / 24 AS day, surface, event, SUM(count) AS n FROM pick_surface_events WHERE hour >= ? GROUP BY hour / 24, surface, event', since),
+    audience_us: await q("SELECT day, device, event, SUM(count) AS n FROM pick_audience WHERE day >= ? AND country = 'US' GROUP BY day, device, event", Math.floor(since / 24)),
+    audience_countries: await q('SELECT country, event, SUM(count) AS n FROM pick_audience WHERE day >= ? GROUP BY country, event ORDER BY n DESC LIMIT 80', Math.floor(since / 24)),
+    rotations: await q('SELECT ran_at, status, detail FROM pick_rotations ORDER BY ran_at DESC LIMIT 40'),
+    refresh: await env.DB.prepare('SELECT ran_at, status, detail FROM pick_refresh WHERE id = 1').first()
+  };
+}
+
+async function applyOps(env, body, dry) {
+  const st = await loadState(env, true);
+  const nowS = Math.floor(Date.now() / 1000);
+  const ops = body && Array.isArray(body.ops) ? body.ops : null;
+  if (!ops || !ops.length || ops.length > 40) return { ok: false, errors: ['ops must be a list of 1 to 40 changes'] };
+  const overrides = JSON.parse(JSON.stringify(st.overrides));
+  const touched = new Set(), stmts = [], errors = [];
+  const poolIds = new Set(st.pool.map(p => p.id));
+  const kindOf = id => (overrides[id] && overrides[id].kind) || (st.byId.get(id) || {}).kind;
+  const setPool = (id, status, i) => stmts.push(env.DB.prepare(
+    'INSERT INTO pick_pool (id, status, since) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET status = excluded.status, since = excluded.since'
+  ).bind(id, status, nowS + i));
+  ops.forEach((op, i) => {
+    const fail = msg => errors.push('change ' + (i + 1) + ' (' + (op && op.op) + ' ' + (op && (op.id || op.key) || '') + '): ' + msg);
+    if (!op || typeof op !== 'object') return fail('not an object');
+    const id = op.id;
+    if (op.op === 'activate' || op.op === 'bench') {
+      if (!poolIds.has(id)) return fail('no such pick in the pool');
+      if (op.op === 'bench' && (st.byId.get(id) || {}).keep) return fail('this pick is never benched');
+      return setPool(id, op.op === 'activate' ? 'active' : 'bench', i);
+    }
+    if (op.op === 'override') {
+      if (!poolIds.has(id)) return fail('no such pick in the pool');
+      const set = op.set || {}, cur = overrides[id] || {};
+      for (const [k, v] of Object.entries(set)) {
+        if (k === 'title') { if (!wordsOk(v, 60)) return fail('title must be 3-60 characters of our own words, no prices or ratings'); }
+        else if (k === 'hook') { if (!wordsOk(v, 90)) return fail('hook must be 3-90 characters of our own words, no prices or ratings'); }
+        else if (k === 'asin') { if (!ASIN.test(v)) return fail('asin must be 10 letters or digits'); }
+        else if (k === 'kind') { if (v !== 'asin' || !['asin', 'search'].includes(kindOf(id))) return fail('kind can only change from search to asin'); }
+        else if (k === 'photos') { if (!Number.isInteger(v) || v < 1 || v > 9) return fail('photos must be 1-9'); }
+        else if (k === 'dropPhotos') { if (!Array.isArray(v) || v.some(x => !Number.isInteger(x) || x < 1 || x > 9)) return fail('dropPhotos must be a list of photo numbers'); }
+        else return fail('field ' + k + ' cannot be changed');
+        cur[k] = v;
+      }
+      if ((cur.kind || kindOf(id)) === 'asin' && !(cur.asin || (st.byId.get(id) || {}).asin)) return fail('an asin pick needs an asin');
+      overrides[id] = cur; touched.add(id); return;
+    }
+    if (op.op === 'add_pick') {
+      const p = op.pick || {};
+      if (typeof id !== 'string' || !/^[a-z][a-z0-9-]{2,23}$/.test(id)) return fail('id must be 3-24 lowercase letters, digits or hyphens');
+      if (st.byId.has(id) || overrides[id]) return fail('a pick with this id already exists');
+      if (p.kind !== 'asin' || !ASIN.test(p.asin || '')) return fail('a new pick must be one Amazon listing (kind asin with a 10-character asin)');
+      if (!wordsOk(p.title, 60) || !wordsOk(p.hook, 90)) return fail('title (3-60) and hook (3-90) must be our own words, no prices or ratings');
+      const photos = p.photos === undefined ? 1 : p.photos;
+      if (!Number.isInteger(photos) || photos < 1 || photos > 9) return fail('photos must be 1-9');
+      overrides[id] = { added: true, kind: 'asin', asin: p.asin, title: p.title, hook: p.hook, photos };
+      touched.add(id); poolIds.add(id);
+      stmts.push(env.DB.prepare('INSERT OR IGNORE INTO pick_pool (id, status, since) VALUES (?, ?, ?)').bind(id, 'bench', nowS + i));
+      return;
+    }
+    if (op.op === 'add_variant' || op.op === 'retire_variant') {
+      const pick = st.byId.get(id);
+      if (!pick || !pick.test) return fail('this pick has no wording test');
+      const have = [...pick.test.variants, ...((overrides[id] || {}).addVariants || [])];
+      if (op.op === 'retire_variant') {
+        if (!have.some(v => v.id === op.variant)) return fail('no such version');
+        stmts.push(env.DB.prepare('INSERT OR IGNORE INTO pick_variant_status (pick, variant, retired_at) VALUES (?, ?, ?)').bind(id, op.variant, nowS));
+        return;
+      }
+      const v = op.variant || {};
+      if (typeof v.id !== 'string' || !/^[A-Z][A-Z0-9]{0,3}$/.test(v.id) || have.some(x => x.id === v.id)) return fail('version id must be new, 1-4 capitals or digits');
+      if (!wordsOk(v.title, 60) || !wordsOk(v.hook, 90)) return fail('title (3-60) and hook (3-90) must be our own words, no prices or ratings');
+      if (typeof v.button !== 'string' || v.button.length < 3 || v.button.length > 40 || BAD_WORDS.test(v.button)) return fail('button must be 3-40 characters');
+      if (pick.kind !== 'page' && !/Amazon/.test(v.button)) return fail('the button on an Amazon card must name Amazon');
+      const cur = overrides[id] || {};
+      cur.addVariants = [...(cur.addVariants || []), { id: v.id, title: v.title, hook: v.hook, button: v.button }];
+      overrides[id] = cur; touched.add(id); return;
+    }
+    if (op.op === 'setting') {
+      const check = LOOP_SETTINGS[op.key], value = String(op.value);
+      if (!check || !check(value)) return fail('not a setting the loop may change, or not an allowed value');
+      stmts.push(env.DB.prepare(
+        'INSERT INTO pick_settings (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at'
+      ).bind(op.key, value, nowS));
+      return;
+    }
+    fail('unknown change');
+  });
+  if (errors.length) return { ok: false, errors };
+  if (dry) return { ok: true, dry: true, changes: ops.length };
+  for (const id of touched) stmts.push(env.DB.prepare(
+    'INSERT INTO pick_overrides (id, json, updated_at) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET json = excluded.json, updated_at = excluded.updated_at'
+  ).bind(id, JSON.stringify(overrides[id]), nowS));
+  // One line in the same log the weekly rotation writes to (settings-only calls are not logged).
+  const logged = ops.filter(o => o.op !== 'setting' || o.key !== 'loop_last');
+  if (logged.length) stmts.push(env.DB.prepare('INSERT INTO pick_rotations (ran_at, status, detail) VALUES (?, ?, ?)')
+    .bind(nowS, 'loop_apply', JSON.stringify({ note: String(body.note || '').slice(0, 300), changes: logged }).slice(0, 6000)));
+  await env.DB.batch(stmts);
+  stateCache = null;
+  return { ok: true, changes: ops.length };
+}
+
+async function loopRoute(request, env, url) {
+  const write = url.pathname === '/loop/apply';
+  const key = request.headers.get('x-loop-key') || url.searchParams.get('k') || '';
+  const allowed = key && ((env.LOOP_KEY && key === env.LOOP_KEY) || (!write && env.DASH_KEY && key === env.DASH_KEY));
+  if (!allowed) return new Response('Not found', { status: 404 });
+  if (!env.DB) return new Response('Not configured', { status: 503 });
+  const noStore = { 'cache-control': 'no-store' };
+  try {
+    if (!write) {
+      if (request.method !== 'GET') return new Response('Method not allowed', { status: 405 });
+      const days = Math.min(120, Math.max(1, Number(url.searchParams.get('days')) || 28));
+      return json(await packData(env, days), 200, noStore);
+    }
+    if (request.method !== 'POST') return new Response('Method not allowed', { status: 405 });
+    let body;
+    try { body = await request.json(); } catch (_) { return json({ ok: false, errors: ['invalid JSON'] }, 400, noStore); }
+    const out = await applyOps(env, body, url.searchParams.get('dry') === '1');
+    return json(out, out.ok ? 200 : 400, noStore);
+  } catch (err) { return json({ ok: false, errors: [String(err.message)] }, 503, noStore); }
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
@@ -541,6 +749,7 @@ export default {
       try { return await status(env); }
       catch (err) { return json({ error: String(err.message) }, 503); }
     }
+    if (url.pathname === '/loop/pack' || url.pathname === '/loop/apply') return loopRoute(request, env, url);
     if (url.pathname === '/dash' || url.pathname === '/dash.json') {
       // Private operator page: the key is a Worker secret, never in the repo.
       if (!env.DASH_KEY || url.searchParams.get('k') !== env.DASH_KEY) return new Response('Not found', { status: 404 });

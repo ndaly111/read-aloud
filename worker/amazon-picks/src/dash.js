@@ -42,6 +42,7 @@ export function renderDash(d) {
   tr:last-child td{border-bottom:0}.muted{color:var(--muted)}.pin{font-size:10px;color:var(--red);text-transform:uppercase;letter-spacing:.08em}
   pre{white-space:pre-wrap;font-size:12px;background:var(--card);border:1px solid var(--rule);padding:8px;margin:6px 0 0}
   .bench{font-size:13px;color:var(--muted)}
+  .loop{background:var(--card);border:1px solid var(--ink);border-radius:3px;padding:10px 12px;color:var(--ink);font-size:14px}
   @media(max-width:600px){.tiles,.nowgrid{grid-template-columns:1fr 1fr 1fr}.tile b{font-size:20px}.now span{font-size:12px}}
 </style></head><body><main>
 <h1>Worth <em>a look</em> · live</h1>
@@ -51,6 +52,9 @@ export function renderDash(d) {
   <div class="tile"><b>${n(t.today.clicks)}</b><span>clicks, last 24h</span><small>${n(t.week.clicks)} in 7 days</small></div>
   <div class="tile"><b>${pct(t.today.clicks, t.today.views)}</b><span>click rate, last 24h</span><small>${pct(t.week.clicks, t.week.views)} in 7 days</small></div>
 </div>
+${d.loop ? '<h2>Review loop · last run ' + esc(d.loop.when || '') + '</h2><p class="sub loop"><b>' + esc(d.loop.tier || '') + ' review.</b> ' + esc(d.loop.summary || '') +
+  (d.loop.changes && d.loop.changes.length ? '<br><b>Changed:</b> ' + d.loop.changes.map(esc).join(' · ') : '<br>No changes made.') +
+  (d.loop.for_nick ? '<br><b>For Nick:</b> ' + esc(d.loop.for_nick) : '') + '</p>' : ''}
 <h2>On the page right now (since ${esc(d.hour_label)})</h2>
 <div class="nowgrid">${now}</div>
 ${d.test ? '<h2>Audible wording test · since it started</h2><table><tr><th>version</th><th>views</th><th>clicks</th><th>rate</th></tr>' + rows(d.test.rows, 'key') + '</table>' : ''}

@@ -246,14 +246,25 @@ export const hourIndex = ms => Math.floor(ms / 3600000);
 // link to a limited-time event retires by itself when the event ends (Associates policy).
 export const isEvent = p => !!p.showFrom;
 export const POOL = CATALOG.filter(p => !isEvent(p));
-export const eventsLive = ms => CATALOG.filter(p => isEvent(p) && ms >= Date.parse(p.showFrom) && ms < Date.parse(p.showUntil));
+export const eventsLive = (ms, catalog = CATALOG) => catalog.filter(p => isEvent(p) && ms >= Date.parse(p.showFrom) && ms < Date.parse(p.showUntil));
 
-export function scheduledPicks(ms, active) {
+// opts.productSlots (set by the review loop, default 0): slots per hour kept for product cards.
+// Pinned cards (featuredUntil, i.e. Audible) always show; when the dated cards would fill the
+// remaining featured room, they take turns hour by hour instead, so products keep being seen.
+// With productSlots 0 the result is exactly what it was before the loop existed.
+export function scheduledPicks(ms, active, opts = {}) {
   const hour = hourIndex(ms);
-  // Featured picks (featuredUntil still in the future) and live event cards take the first
-  // slots every hour; the rest of the active list rotates through the remaining slots.
-  const featured = [...active.filter(p => p.featuredUntil && ms < Date.parse(p.featuredUntil)), ...eventsLive(ms)]
-    .slice(0, PER_HOUR);
+  const pinned = active.filter(p => p.featuredUntil && ms < Date.parse(p.featuredUntil));
+  const events = eventsLive(ms, opts.catalog || CATALOG);
+  const room = Math.max(pinned.length, PER_HOUR - (opts.productSlots || 0));
+  let featured = [...pinned, ...events];
+  if (featured.length > room && events.length) {
+    const n = Math.max(0, room - pinned.length);
+    const start = (hour + Math.floor(hour / 24)) % events.length;
+    featured = [...pinned];
+    for (let i = 0; i < Math.min(n, events.length); i++) featured.push(events[(start + i) % events.length]);
+  }
+  featured = featured.slice(0, PER_HOUR);
   const rest = active.filter(p => !featured.includes(p));
   const slots = Math.min(PER_HOUR - featured.length, rest.length);
   const out = [...featured];
@@ -326,4 +337,32 @@ export function pickUrl(pick, tag) {
   if (pick.kind === 'asin') return 'https://www.amazon.com/dp/' + pick.asin + '?tag=' + t;
   if (pick.kind === 'search') return 'https://www.amazon.com/s?k=' + encodeURIComponent(pick.query) + '&tag=' + t;
   return pick.url + (pick.url.includes('?') ? '&' : '?') + 'tag=' + t;
+}
+
+// ---- review loop overrides (11/19) --------------------------------------------------------
+// The weekly review loop changes a pick's words, listing or photos, adds wording-test versions
+// and adds new picks through rows in the pick_overrides table (POST /loop/apply), so a change
+// does not need a deploy. This merges those rows over the list above. A pick the loop added
+// exists only as an override row ({ added: true, kind: 'asin', asin, title, hook, photos }).
+const OVERRIDE_FIELDS = ['title', 'hook', 'kind', 'asin', 'query', 'photos', 'dropPhotos'];
+export function buildCatalog(overrides = {}) {
+  const base = new Set(CATALOG.map(p => p.id));
+  const catalog = CATALOG.map(p => {
+    const o = overrides[p.id];
+    if (!o) return p;
+    const out = { ...p };
+    for (const k of OVERRIDE_FIELDS) if (o[k] !== undefined) out[k] = o[k];
+    if (p.test && Array.isArray(o.addVariants) && o.addVariants.length) {
+      const have = new Set(p.test.variants.map(v => v.id));
+      out.test = { ...p.test, variants: [...p.test.variants, ...o.addVariants.filter(v => !have.has(v.id))] };
+    }
+    return out;
+  });
+  for (const [id, o] of Object.entries(overrides)) {
+    if (base.has(id) || !o || !o.added) continue;
+    catalog.push({ id, kind: o.kind, asin: o.asin, query: o.query, title: o.title, hook: o.hook,
+      photos: o.photos || 1, dropPhotos: o.dropPhotos || [] });
+  }
+  const pool = catalog.filter(p => !isEvent(p));
+  return { catalog, pool, byId: new Map(catalog.map(p => [p.id, p])), poolById: new Map(pool.map(p => [p.id, p])) };
 }

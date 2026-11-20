@@ -5,6 +5,8 @@ account_id = "d36f6a50c928a16dc27e0e789a94617f"
 
 # Homepage "Worth a look" Amazon picks strip. Secrets (set with `wrangler secret put`):
 #   CREATORS_ID / CREATORS_SECRET - Amazon Creators API credential (Associates Central > Tools).
+#   DASH_KEY - private key for /dash. LOOP_KEY - private key for the review loop's /loop/pack and
+#   /loop/apply (the loop itself lives outside this repo, in the picks_loop folder on Nick's PC).
 # Kill switch: PICKS_ENABLED = "false" and redeploy; the strip stays hidden on every page.
 [vars]
 PICKS_ENABLED = "true"

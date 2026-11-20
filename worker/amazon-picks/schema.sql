@@ -93,3 +93,20 @@ CREATE TABLE IF NOT EXISTS pick_surface_events (
   count INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (hour, surface, event)
 );
+
+-- Review loop (11/19). pick_overrides: one row per pick the loop has changed or added; json holds
+-- only the changed fields (title, hook, asin, kind, photos, dropPhotos, addVariants) or, for a
+-- pick the loop added, the whole pick with added = true. Merged over catalog.js at run time.
+CREATE TABLE IF NOT EXISTS pick_overrides (
+  id TEXT PRIMARY KEY,
+  json TEXT NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+
+-- Review loop settings: product_slots (0-2 slots per hour kept for product cards), auto_rotate
+-- (on/off: the mechanical weekly rotation), loop_last (the loop's last run, shown on the dashboard).
+CREATE TABLE IF NOT EXISTS pick_settings (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL,
+  updated_at INTEGER NOT NULL
+);
