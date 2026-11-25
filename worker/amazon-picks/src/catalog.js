@@ -179,7 +179,9 @@ export const CATALOG = [
   { id: 'black-friday', kind: 'event', url: 'https://www.amazon.com/blackfriday',
     // Held until Amazon's Black Friday start (Nov 19, per Amazon's own nav banner 11/11), so the
     // pre-event weeks give that slot back to the product cards.
-    showFrom: '2026-11-19T08:00:00Z', showUntil: '2026-11-30T08:00:00Z',
+    // Ended early 11/24 (was 11/30): 4 clicks on 2,585 views, the weakest card, and with one
+    // product slot it took every other hour from the gift guide card.
+    showFrom: '2026-11-19T08:00:00Z', showUntil: '2026-11-24T00:00:00Z',
     title: 'Black Friday deals on Amazon', hook: "Amazon's Black Friday deals, all on one page." },
   // Our own gift guide page (11/14 draft, pending Nick's OK on the words). kind 'page': a link
   // to a read-aloud.com page, no Amazon tag, opens in the same tab. Dated like the event cards,
