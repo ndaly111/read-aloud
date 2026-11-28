@@ -296,6 +296,14 @@ VOICES = {
     # Vietnamese
     "vi-VN-HoaiMyNeural": {"name": "HoaiMy", "gender": "Female", "locale": "vi-VN", "style": "standard"},
     "vi-VN-NamMinhNeural": {"name": "NamMinh", "gender": "Male", "locale": "vi-VN", "style": "standard"},
+
+    # Hindi
+    "hi-IN-SwaraNeural": {"name": "Swara", "gender": "Female", "locale": "hi-IN", "style": "standard"},
+    "hi-IN-MadhurNeural": {"name": "Madhur", "gender": "Male", "locale": "hi-IN", "style": "standard"},
+
+    # Marathi
+    "mr-IN-AarohiNeural": {"name": "Aarohi", "gender": "Female", "locale": "mr-IN", "style": "standard"},
+    "mr-IN-ManoharNeural": {"name": "Manohar", "gender": "Male", "locale": "mr-IN", "style": "standard"},
 }
 
 

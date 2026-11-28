@@ -1,6 +1,6 @@
 /* ========== CONFIG ========== */
 const CHUNK_SIZE = 900; // Character slice size
-const LANGS = { en: 'English', es: 'Spanish', fr: 'French', de: 'German', it: 'Italian', pt: 'Portuguese', zh: 'Chinese', ja: 'Japanese', ko: 'Korean', vi: 'Vietnamese' };
+const LANGS = { en: 'English', es: 'Spanish', fr: 'French', de: 'German', it: 'Italian', pt: 'Portuguese', zh: 'Chinese', ja: 'Japanese', ko: 'Korean', vi: 'Vietnamese', hi: 'Hindi', mr: 'Marathi' };
 const $ = (id) => document.getElementById(id);
 
 // Edge TTS API endpoints, in priority order.
@@ -233,6 +233,14 @@ const NEURAL_VOICES = {
   vi: [
     { id: 'vi-VN-HoaiMyNeural', name: 'HoaiMy', gender: 'Female' },
     { id: 'vi-VN-NamMinhNeural', name: 'NamMinh', gender: 'Male' },
+  ],
+  hi: [
+    { id: 'hi-IN-SwaraNeural', name: 'Swara', gender: 'Female' },
+    { id: 'hi-IN-MadhurNeural', name: 'Madhur', gender: 'Male' },
+  ],
+  mr: [
+    { id: 'mr-IN-AarohiNeural', name: 'Aarohi', gender: 'Female' },
+    { id: 'mr-IN-ManoharNeural', name: 'Manohar', gender: 'Male' },
   ],
 };
 
@@ -854,7 +862,7 @@ function hashText(s) {
 // so a server word anchor (relative) + seg.start = exact display position.
 function segmentTextWithOffsets(text, maxLen) {
   const out = [];
-  const re = /[^.!?]+[.!?]+[\s]*|[^.!?]+$/g;
+  const re = /[^.!?।॥]+[.!?।॥]+[\s]*|[^.!?।॥]+$/g; // ।/॥ = Devanagari danda
   let segStart = -1, segEnd = -1;
   let m;
 
@@ -1665,7 +1673,7 @@ function playAudioBlob(blob, chunkLength) {
 
 function chunkText(text, maxLength) {
   const chunks = [];
-  const sentences = text.match(/[^.!?]+[.!?]+[\s]*/g) || [];
+  const sentences = text.match(/[^.!?।॥]+[.!?।॥]+[\s]*/g) || [];
 
   // Capture trailing text that doesn't end in .!? (the regex silently drops it)
   const matchedLen = sentences.reduce((sum, s) => sum + s.length, 0);
