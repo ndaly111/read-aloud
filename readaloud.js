@@ -510,9 +510,36 @@ function usesDeviceVolumeButtons(nav = navigator) {
   txt.addEventListener('paste', (e) => {
     const link = linkFromText(e.clipboardData && e.clipboardData.getData('text'));
     const replacingAll = txt.selectionStart === 0 && txt.selectionEnd === txt.value.length;
-    if (!link || !(txt.value.trim() === '' || replacingAll)) return;
+    if (link && (txt.value.trim() === '' || replacingAll)) {
+      e.preventDefault();
+      loadFromUrl(link);
+      return;
+    }
+    // Pasted Markdown: drop the symbols so they aren't read out.
+    const pasted = e.clipboardData && e.clipboardData.getData('text');
+    if (!looksLikeMarkdown(pasted)) return;
     e.preventDefault();
-    loadFromUrl(link);
+    const s0 = txt.selectionStart, e0 = txt.selectionEnd;
+    const original = txt.value.slice(0, s0) + pasted + txt.value.slice(e0);
+    txt.setRangeText(stripMarkdown(pasted), s0, e0, 'end');
+    txt.dispatchEvent(new Event('input'));
+    autoSize();
+    offerMarkdownUndo(original, txt.value);
+  });
+  const mdUndoBtn = $('mdUndoBtn');
+  if (mdUndoBtn) {
+    mdUndoBtn.onclick = () => {
+      if (!mdUndo || txt.value !== mdUndo.after) { clearMarkdownUndo(); return; }
+      txt.value = mdUndo.before;
+      clearMarkdownUndo();
+      txt.dispatchEvent(new Event('input'));
+      autoSize();
+      setStatus('Ready');
+    };
+  }
+  // Any edit after the cleanup makes the undo stale.
+  txt.addEventListener('input', () => {
+    if (mdUndo && txt.value !== mdUndo.after) clearMarkdownUndo();
   });
   // Shared from another app (e.g. an iPhone Shortcut): read-aloud.com/?url=<link>
   // Everything after "url=" is the link, so a Shortcut can append it unencoded
@@ -2440,6 +2467,92 @@ function clearError() {
   errorEl.textContent = '';
 }
 
+/* ========== MARKDOWN CLEANUP ========== */
+// Pasted or uploaded Markdown would otherwise be read out symbol by symbol
+// ("hash hash", "asterisk asterisk"). We strip the syntax and keep the words;
+// a "Keep Markdown formatting" button puts the original back.
+function looksLikeMarkdown(t) {
+  if (!t || t.length < 4) return false;
+  let score = 0;
+  if (/^\s*```/m.test(t)) score += 2;
+  if (/^#{1,6}[ \t]+\S/m.test(t)) score += 2;
+  if (/\[[^\]\n]+\]\([^)\s]+\)/.test(t)) score += 2;
+  if (/^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?\s*$/m.test(t)) score += 2;
+  if (/(\*\*|__)\S[^\n]*?\S\1/.test(t)) score += 1;
+  if (/^\s*[-*+][ \t]+\S/m.test(t)) score += 1;
+  if (/^\s*>[ \t]?\S/m.test(t)) score += 1;
+  if (/`[^`\n]+`/.test(t)) score += 1;
+  if (/^\s*([-*_])(\s*\1){2,}\s*$/m.test(t)) score += 1;
+  return score >= 2;
+}
+
+function stripMarkdown(t) {
+  // Backslash-escaped symbols are literal text: park them so no rule below eats them.
+  const lines = t.replace(/\r\n?/g, '\n')
+    .replace(/\\([\\`*_{}\[\]()#+\-.!|>~])/g, (m, c) => '' + c.charCodeAt(0) + '')
+    .split('\n');
+  const out = [];
+  let inFence = false;
+  for (let i = 0; i < lines.length; i++) {
+    let line = lines[i];
+    if (/^\s*(```|~~~)/.test(line)) { inFence = !inFence; continue; }
+    if (inFence) { out.push(line); continue; }
+    // Setext heading underline (=== / ---) under a text line: drop it.
+    if (/^\s*(=+|-+)\s*$/.test(line) && out.length && out[out.length - 1].trim()) {
+      out[out.length - 1] = endSentence(out[out.length - 1]);
+      continue;
+    }
+    if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(line)) { out.push(''); continue; }         // horizontal rule
+    if (/^\s*\[[^\]]+\]:\s*\S+/.test(line)) continue;                                 // link reference definition
+    if (/^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*$/.test(line) && line.includes('-') && line.includes('|')) continue; // table separator
+    line = line.replace(/^(\s*>[ \t]?)+/, '');                                         // blockquote
+    const h = line.match(/^\s*#{1,6}[ \t]+(.*?)[ \t]*#*\s*$/);
+    if (h) line = endSentence(h[1]);                                                   // heading → its own sentence
+    line = line.replace(/^\s*[-*+][ \t]+(\[[ xX]\][ \t]+)?/, '');                      // bullets + task boxes
+    if (/^\s*\|.*\|\s*$/.test(line)) {                                                 // table row → comma list
+      line = line.trim().replace(/^\||\|$/g, '').split('|').map(s => s.trim()).filter(Boolean).join(', ');
+    }
+    out.push(line);
+  }
+  return out.join('\n')
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')            // images → alt text
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')             // links → link text
+    .replace(/\[([^\]]+)\]\[[^\]]*\]/g, '$1')            // reference links
+    .replace(/\[\^[^\]]+\]/g, '')                        // footnote markers
+    .replace(/<(https?:\/\/[^>\s]+)>/g, '$1')            // autolinks
+    .replace(/<\/?[a-zA-Z][^>]*>/g, '')                  // inline HTML tags
+    .replace(/(\*\*|__)(?=\S)([\s\S]*?\S)\1/g, '$2')     // bold
+    .replace(/(^|[^\w*])\*(?=\S)([^*\n]*?\S)\*(?!\w)/g, '$1$2') // *italic*
+    .replace(/(^|[^\w])_(?=\S)([^_\n]*?\S)_(?!\w)/g, '$1$2')   // _italic_
+    .replace(/~~(?=\S)([^~\n]*?\S)~~/g, '$1')            // strikethrough
+    .replace(/`+([^`\n]+?)`+/g, '$1')                    // inline code
+    .replace(/(\d+)/g, (m, n) => String.fromCharCode(+n)) // restore escapes
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+// Headings have no full stop, so the voice runs them into the next line.
+function endSentence(s) {
+  s = s.trim();
+  return s && !/[.!?:;…]["')\]]?$/.test(s) ? s + '.' : s;
+}
+
+// Remember what the box held before cleanup so the user can undo it.
+let mdUndo = null;
+function offerMarkdownUndo(before, after) {
+  mdUndo = { before, after };
+  const b = $('mdUndoBtn');
+  if (b) b.hidden = false;
+  setStatus('Markdown formatting removed so it isn\u2019t read aloud');
+}
+function clearMarkdownUndo() {
+  mdUndo = null;
+  const b = $('mdUndoBtn');
+  if (b) b.hidden = true;
+}
+
 /* ========== FILE UPLOAD (.txt / .md / .pdf / .docx) ========== */
 // Everything runs in the browser — the file never leaves the device. The PDF
 // and Word parsers are fetched from a CDN only when a file of that type is
@@ -2541,6 +2654,11 @@ async function loadFile(file) {
     const truncated = text.length > FILE_MAX_CHARS;
     if (truncated) text = text.slice(0, FILE_MAX_CHARS);
     invalidateSavedReading();
+    let mdOriginal = null;
+    if (kind === 'text' && (/\.(md|markdown)$/i.test(file.name || '') || looksLikeMarkdown(text))) {
+      mdOriginal = text;
+      text = stripMarkdown(text);
+    }
     txt.value = text;
     buildDisplay();
     updateWordCount();
@@ -2550,6 +2668,8 @@ async function loadFile(file) {
     setStatus(truncated
       ? `Loaded the first ${FILE_MAX_CHARS.toLocaleString()} characters — split very long files into parts`
       : 'Ready');
+    if (mdOriginal !== null && !truncated) offerMarkdownUndo(mdOriginal, txt.value);
+    else clearMarkdownUndo();
   } catch (e) {
     showError(`Couldn't read ${file.name}: ${e && e.message ? e.message : e}`);
     setStatus('Ready');

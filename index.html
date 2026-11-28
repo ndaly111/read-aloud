@@ -9,7 +9,7 @@
 <meta name="description" content="Free text-to-speech tool with premium neural voices. Paste text, pick a voice and speed, and listen instantly. Browser voices work offline; premium voices offer natural sound.">
 
 <!-- ——— Retro CSS ——— -->
-  <link rel="stylesheet" href="/styles.css?v=20261116a">
+  <link rel="stylesheet" href="/styles.css?v=20261127a">
   <script src="/nav-menu.js?v=20261016a" defer></script>
   <link rel="stylesheet" href="/donation-experiment.css?v=20261008a">
   <script src="/cookie-consent.js?v=20261007b" defer></script>
@@ -60,9 +60,10 @@
             <div class="file-row">
               <input type="file" id="fileInput" accept=".txt,.md,.pdf,.docx,text/plain,text/markdown,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" hidden>
               <button type="button" id="fileBtn" class="link-btn">Upload a file</button>
-              <span class="file-hint">.txt · .pdf · .docx</span>
+              <span class="file-hint">.txt · .md · .pdf · .docx</span>
               <span id="fileName" class="file-name" aria-live="polite"></span>
               <button type="button" id="clearBtn" class="link-btn" hidden>Clear text</button>
+              <button type="button" id="mdUndoBtn" class="link-btn" hidden title="Put the Markdown symbols back">Keep Markdown formatting</button>
               <button id="dyslexiaToggle" class="dyslexia-toggle" type="button" aria-pressed="false"
                       title="Switch to a dyslexia-friendly font">Dyslexia font</button>
               <button id="focusToggle" class="dyslexia-toggle focus-toggle" type="button" aria-pressed="false"
@@ -338,7 +339,7 @@
 
 <!-- main logic -->
 <script src="playback-diagnostics.js?v=20261028b"></script>
-<script src="readaloud.js?v=20261116a"></script>
+<script src="readaloud.js?v=20261127a"></script>
 
 <!-- feedback form submit (Cloudflare Worker -> email; Turnstile-verified) -->
 <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
