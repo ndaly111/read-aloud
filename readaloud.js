@@ -515,16 +515,20 @@ function usesDeviceVolumeButtons(nav = navigator) {
       loadFromUrl(link);
       return;
     }
-    // Pasted Markdown: drop the symbols so they aren't read out.
+    // Pasted Markdown loses its symbols; words split across lines (PDFs,
+    // e-books) are re-joined. Anything else pastes natively.
     const pasted = e.clipboardData && e.clipboardData.getData('text');
-    if (!looksLikeMarkdown(pasted)) return;
+    if (!pasted) return;
+    const isMd = looksLikeMarkdown(pasted);
+    const cleaned = fixSplitWords(isMd ? stripMarkdown(pasted) : pasted);
+    if (cleaned === pasted) return;
     e.preventDefault();
     const s0 = txt.selectionStart, e0 = txt.selectionEnd;
     const original = txt.value.slice(0, s0) + pasted + txt.value.slice(e0);
-    txt.setRangeText(stripMarkdown(pasted), s0, e0, 'end');
+    txt.setRangeText(cleaned, s0, e0, 'end');
     txt.dispatchEvent(new Event('input'));
     autoSize();
-    offerMarkdownUndo(original, txt.value);
+    if (isMd) offerMarkdownUndo(original, txt.value);
   });
   const mdUndoBtn = $('mdUndoBtn');
   if (mdUndoBtn) {
@@ -2539,6 +2543,31 @@ function endSentence(s) {
   return s && !/[.!?:;…]["')\]]?$/.test(s) ? s + '.' : s;
 }
 
+// Text copied from PDFs and e-books keeps the typesetter's line-end hyphens
+// ("commu-" / "nication"). The voice reads the halves as two words with a
+// pause between — it sounds like an extra syllable. Re-join them; keep the
+// hyphen only for real compounds ("self-employed"), judged by how the same
+// word is spelled elsewhere in the text plus a few always-hyphenated prefixes.
+const KEEP_HYPHEN_PREFIX = /^(self|well|ex|all|half|cross|non|full|part)$/i;
+function fixSplitWords(t) {
+  if (!t) return t;
+  const lower = t.toLowerCase();
+  const has = (w) => new RegExp('(^|[^a-z-])' + w + '($|[^a-z-])').test(lower);
+  return t
+    .replace(/([A-Za-z]+(?:-[A-Za-z]+)*)-[ \t]*\r?\n[ \t]*([A-Za-z]+)/g, (m, a, b) => {
+      const joined = (a + b).toLowerCase();
+      const hyph = (a + '-' + b).toLowerCase();
+      const keep = /^[A-Z]/.test(b)                    // Anglo-/Saxon, Jean-/Paul
+        || a.includes('-')                             // up-to-/date is already a compound
+        || (has(hyph) && !has(joined))
+        || (!has(joined) && KEEP_HYPHEN_PREFIX.test(a));
+      return keep ? a + '-' + b : a + b;
+    })
+    // An en dash or minus sign standing in for a hyphen ("well–known") is
+    // read with a pause; a plain hyphen isn't. Ranges with digits are untouched.
+    .replace(/([A-Za-z])[–−](?=[A-Za-z])/g, '$1-');
+}
+
 // Remember what the box held before cleanup so the user can undo it.
 let mdUndo = null;
 function offerMarkdownUndo(before, after) {
@@ -2589,8 +2618,7 @@ function fileKind(file) {
 // PDF text comes out one positioned run at a time; re-flow it into paragraphs
 // so the reader gets sentences, not a line-break after every visual line.
 function cleanPdfText(t) {
-  return t
-    .replace(/-\n(?=[a-z])/g, '')        // re-join words hyphen-ated across lines
+  return fixSplitWords(t)                // re-join words hyphen-ated across lines
     .replace(/(?:\.\s?){4,}/g, ' ')      // leader dots in tables of contents
     .replace(/[ \t]+\n/g, '\n')
     .replace(/\n{3,}/g, '\n\n')
@@ -2659,6 +2687,7 @@ async function loadFile(file) {
       mdOriginal = text;
       text = stripMarkdown(text);
     }
+    if (kind === 'text') text = fixSplitWords(text);
     txt.value = text;
     buildDisplay();
     updateWordCount();
