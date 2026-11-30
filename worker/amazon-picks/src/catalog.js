@@ -156,6 +156,11 @@ export const CATALOG = [
     title: 'Amazon Prime free trial', hook: 'Fast, free delivery on eligible items, plus Prime Video. Try it free.' },
   { id: 'music-unlimited', photos: 2, kind: 'bounty', url: 'https://www.amazon.com/music/unlimited',
     title: 'Amazon Music Unlimited', hook: 'Millions of songs, ad-free. Try it free.' },
+  // 11/30: Prime for Young Adults (ages 18-24 and students). Landing page named in Amazon's
+  // 10/01 bounty email; signed out it shows "6-month trial for $0" (checked 11/30, phone + desktop,
+  // tag kept). Re-check the trial length if the page changes: the title states it.
+  { id: 'prime-young-adult', photos: 1, kind: 'bounty', url: 'https://www.amazon.com/joinyoungadult',
+    title: 'Age 18 to 24? Six-month Prime trial, free', hook: 'Fast free delivery and Prime Video. Students qualify.' },
   // 11/11: cheaper picks (about $10-25) for the people who use Read-Aloud: students,
   // proofreaders, language learners, readers with dyslexia or low vision, bedtime listeners.
   // Each one is a single listing checked in stock and buyable 11/11 (desktop + phone).
