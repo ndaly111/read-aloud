@@ -1,19 +1,26 @@
 // Time-rotated donation test report: credits every donation to the appeal that was live in
 // the UTC hour it was made, then applies the pre-registered rule in
-// docs/experiments/donation-goal-2026-10.md ("Time-rotated restart").
+// docs/experiments/donation-goal-2026-10.md ("Round 2 - A vs B" for the current round;
+// "Time-rotated restart" for round 1, reproducible from git history before 12/02).
 // Usage: node scripts/donation_rotation_report.mjs   (reads the live D1 via npx wrangler)
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
-import { hourIndex, scheduledVariant } from '../worker/donation-goal/src/schedule.mjs';
+import { hourIndex, scheduledVariant, armsAt, ROUND2_LAUNCH_UTC } from '../worker/donation-goal/src/schedule.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const config = path.join(here, '..', 'worker', 'donation-goal', 'wrangler.toml');
-const launch = Date.parse(readFileSync(config, 'utf8').match(/EXPERIMENT_LAUNCH_UTC = "([^"]+)"/)[1]);
-const ARMS = ['A', 'B', 'C'];
-const LOOKS = [21, 42];
-const ALPHA = 0.05 / (LOOKS.length * 3);
+const toml = readFileSync(config, 'utf8');
+const launch = Date.parse(toml.match(/EXPERIMENT_LAUNCH_UTC = "([^"]+)"/)[1]);
+const DAYS = Number((toml.match(/EXPERIMENT_DAYS = "(\d+)"/) || [0, 42])[1]);
+if (launch !== Date.parse(ROUND2_LAUNCH_UTC)) throw new Error('wrangler.toml launch and schedule.mjs ROUND2_LAUNCH_UTC differ');
+const ARMS = armsAt(launch);
+const PAIRS = ARMS.flatMap((a, i) => ARMS.slice(i + 1).map(b => [a, b]));
+// Round 2 (A vs B, 84 days): an early look at day 42 needs p < 0.005, the final look at
+// day 84 needs p < 0.048 (O'Brien-Fleming-style split of 0.05 two-sided).
+const LOOKS = [DAYS / 2, DAYS];
+const ALPHAS = { [DAYS / 2]: 0.005, [DAYS]: 0.048 };
 
 function query(sql) {
   // npx is a .cmd shim on Windows, so it needs a shell; quote every argument (the SQL has >=).
@@ -44,7 +51,7 @@ const day = (now - launch) / 86400000;
 const startHour = Math.ceil(launch / 3600000);
 const arm = () => ({ hours: 0, views: 0, clicks: 0, donations: 0, cents: 0, clickCredited: 0 });
 const stats = Object.fromEntries(ARMS.map(a => [a, arm()]));
-for (let h = startHour; h < hourIndex(Math.min(now, launch + 42 * 86400000)); h++) {
+for (let h = startHour; h < hourIndex(Math.min(now, launch + DAYS * 86400000)); h++) {
   stats[scheduledVariant(h * 3600000)].hours++;
 }
 for (const r of query('SELECT variant, event, SUM(count) AS n FROM rotation_events ' +
@@ -53,8 +60,9 @@ for (const r of query('SELECT variant, event, SUM(count) AS n FROM rotation_even
   if (r.event === 'click') stats[r.variant].clicks += r.n;
 }
 const since = Math.floor(launch / 1000);
+const until = Math.floor((launch + DAYS * 86400000) / 1000);
 const clicks = query(`SELECT ts, variant FROM click_times WHERE ts >= ${since - 1800}`);
-for (const d of query(`SELECT created_at, amount_cents FROM donations WHERE refunded = 0 AND created_at >= ${since}`)) {
+for (const d of query(`SELECT created_at, amount_cents FROM donations WHERE refunded = 0 AND created_at >= ${since} AND created_at < ${until}`)) {
   const s = stats[scheduledVariant(d.created_at * 1000)];
   s.donations++;
   s.cents += d.amount_cents;
@@ -64,7 +72,7 @@ for (const d of query(`SELECT created_at, amount_cents FROM donations WHERE refu
 }
 
 const usd = c => '$' + (c / 100).toFixed(2);
-console.log(`Time-rotated donation test - day ${day.toFixed(1)} of 42 (launch ${new Date(launch).toISOString()})`);
+console.log(`Time-rotated donation test (${ARMS.join(' vs ')}) - day ${day.toFixed(1)} of ${DAYS} (launch ${new Date(launch).toISOString()})`);
 console.log('Arm  Hours  Views  Clicks  Click%  Donations  Raised   Don/1k views  $/1k views  Click-credited');
 for (const a of ARMS) {
   const s = stats[a];
@@ -74,21 +82,23 @@ for (const a of ARMS) {
     `${usd(s.cents).padStart(7)}  ${per(s.donations)}  ${per(s.cents / 100)}  ${String(s.clickCredited).padStart(14)}`);
 }
 
-const look = LOOKS.find(l => Math.abs(day - l) < 1) ?? (day >= 42 ? 42 : null);
+const look = LOOKS.find(l => Math.abs(day - l) < 1) ?? (day >= DAYS ? DAYS : null);
+const alpha = ALPHAS[look ?? DAYS];
 const rate = a => stats[a].views ? stats[a].donations / stats[a].views : 0;
+const pOf = (x, y) => rateTest(stats[x].donations, stats[x].views, stats[y].donations, stats[y].views);
 let winner = null;
 for (const a of ARMS) {
   const others = ARMS.filter(b => b !== a);
-  const ok = stats[a].donations >= 10 && others.every(b =>
-    rate(a) >= 1.2 * rate(b) &&
-    rateTest(stats[a].donations, stats[a].views, stats[b].donations, stats[b].views) < ALPHA);
-  if (ok) winner = a;
+  if (stats[a].donations >= 10 && others.every(b => rate(a) >= 1.2 * rate(b) && pOf(a, b) < alpha)) winner = a;
 }
-for (const [x, y] of [['A', 'B'], ['A', 'C'], ['B', 'C']]) {
-  console.log(`${x} vs ${y} donation rate: p = ${rateTest(stats[x].donations, stats[x].views,
-    stats[y].donations, stats[y].views).toFixed(4)} (needs < ${ALPHA.toFixed(4)})`);
+for (const [x, y] of PAIRS) {
+  console.log(`${x} vs ${y} donation rate: p = ${pOf(x, y).toFixed(4)} (early look needs < ${ALPHAS[DAYS / 2]}, final < ${ALPHAS[DAYS]})`);
 }
+// Practical rule at the final look when nothing is proven (pre-registered 12/02): keep the
+// leader if it has >= 10 payments and a rate >= 20% above the other; otherwise keep A.
+const leader = [...ARMS].sort((a, b) => rate(b) - rate(a))[0];
+const practical = stats[leader].donations >= 10 && ARMS.every(b => b === leader || rate(leader) >= 1.2 * rate(b)) ? leader : 'A';
 if (look === null) console.log(`Health check only - formal looks are days ${LOOKS.join(' and ')}.`);
-else if (winner) console.log(`Formal look day ${look}: WINNER ${winner} (check the month total did not fall before rollout).`);
-else if (look === 42) console.log('Final look: no winner met the rule - inconclusive; keep the existing appeal (A).');
-else console.log(`Formal look day ${look}: no winner yet - continue to day 42.`);
+else if (winner) console.log(`Formal look day ${look}: WINNER ${winner} (proven; check the month total did not fall before rollout).`);
+else if (look === DAYS) console.log(`Final look: nothing proven - practical rule keeps ${practical}.`);
+else console.log(`Formal look day ${look}: no winner yet - continue to day ${DAYS}.`);

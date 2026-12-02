@@ -1,5 +1,7 @@
 # Monthly support goal test — operating record
 
+**FINAL STATUS (December 2, 2026): The 42-day experiment ended automatically at 11:47 UTC. Donation-conversion result: INCONCLUSIVE. Recommend retaining/restoring existing appeal A. Final review is recorded below; earlier statuses are historical.**
+
 **Status: RESTARTED October 16, 2026 as a TIME-ROTATED test - see "Time-rotated restart" at the end; it supersedes the random-assignment design and decision rules above.** Earlier status: LIVE, verified October 14, 2026. The first enabled Worker deployed October 12 at 18:12:55.173 UTC. The October 8 launch setting is inaccurate; see the scheduled review below.
 
 Historical October 8 setup note: Every external
@@ -682,3 +684,435 @@ rule with the current hourly-rotation, two-look protocol before selecting a
 winner. No rule or payment-attribution assumption was silently changed here.
 Only this local ledger entry was written. Production, automation settings,
 secrets, homepage wording and deployment requirements were unchanged.
+
+## Scheduled review - November 4, 2026
+
+Production checks were read-only. PR #51 remains MERGED. At 09:02:04 UTC the
+live /goal endpoint returned HTTP 200, ready:true, experiment_active:true,
+experiment id support_goal_2026_10t, schedule_variant:B, no rollout variant,
+launch_at:2026-10-21T11:47:00.000Z and totals_verified:true. November's meter
+was 442 cents. The calendar-month reset did not stop the experiment.
+
+D1 rotation_events snapshot from the first full restart hour (October 21,
+12:00 UTC) through this review, excluding all archived predecessor runs:
+
+| Variant | Appeal | View events | Click events | Clicks / views | Verified unique exposed | Verified unique completed donors | Attributable revenue |
+|---|---|---:|---:|---:|---:|---:|---:|
+| A | Existing appeal | 17,067 | 68 | 0.40% | NA | NA | NA |
+| B | $50 goal | 16,810 | 102 | 0.61% | NA | NA | NA |
+| C | $100 goal | 17,222 | 101 | 0.59% | NA | NA | NA |
+
+The donations ledger has 6 unrefunded payments totaling 6,496 cents since the
+October 21 11:47 UTC restart. November contains 1 unrefunded payment totaling
+442 cents, matching the live November meter. Relative to the October 28
+snapshot, that is one additional payment and $4.42. These are ledger payment
+counts, not unique donor counts or verified appeal conversions. The API's
+$4.42 is November-to-date, while $64.96 is the full restarted run's ledger
+total; the different periods must not be confused.
+
+Decision: continue; no early conversion winner and no rollout. B and C have
+close raw click rates, and B does not lead C by the 20% minimum lift even
+under the older click-based rule. The restarted run's 6 payments in total
+are below its 10-payment candidate floor and cannot satisfy the heartbeat's
+15-unique-donors-per-arm condition. Actual payment-to-variant attribution,
+comparable unique exposure counts, per-variant revenue and independently
+checked reader guardrails are unavailable. No per-variant payment totals
+were inferred from timestamps, click proximity or account-wide donations.
+Neither scripts/review_donation_experiment.js nor the timestamp-crediting
+rotation report was used to declare a winner.
+
+Review dates from the unchanged October 21 11:47 UTC restart:
+
+| Checkpoint | UTC | America/New_York |
+|---|---|---|
+| Day 7 (heartbeat schedule) | October 28, 11:47 | October 28, 7:47 a.m. EDT |
+| Day 14 (heartbeat schedule) | November 4, 11:47 | November 4, 6:47 a.m. EST |
+| Day 21 (restart protocol's first formal look) | November 11, 11:47 | November 11, 6:47 a.m. EST |
+| Day 28 (heartbeat schedule) | November 18, 11:47 | November 18, 6:47 a.m. EST |
+| Day 42 (both schedules' final look) | December 2, 11:47 | December 2, 6:47 a.m. EST |
+
+This review occurred before today's 11:47 UTC day-14 checkpoint, approximately
+13.89 days into the restart, and is a health check. Next planned formal look
+under the restarted runbook is November 11 at 6:47 a.m. EST. If the next
+heartbeat again fires around 09:00 UTC, it precedes that checkpoint by about
+2 hours 47 minutes and must not claim a completed day-21 look prematurely.
+
+The automation file still specifies the original equal visitor allocation,
+four-look donation-conversion rule and prohibition on timestamp attribution;
+the live protocol is hourly rotation with formal looks at days 21 and 42.
+A concise question was presented to the owner to choose whether future reviews
+should continue requiring verified attribution or assess clearly labeled
+hourly-block estimates. No answer was assumed and no analysis rule changed.
+Also confirm the automation's six-occurrence calendar limit covers December 2;
+it was created before both restarts and does not guarantee six weeks of
+follow-ups measured from the latest restart. No automation settings were edited.
+
+The ledger was updated locally only. No production deployment, rollout,
+secret change or homepage wording change was performed. Existing wording
+approval and deployment requirements remain in force.
+
+## Scheduled review - November 11, 2026
+
+Production checks were read-only. PR #51 remains MERGED. At 08:57:35 UTC the
+live /goal endpoint returned HTTP 200, ready:true, experiment_active:true,
+experiment id support_goal_2026_10t, schedule_variant:B, no rollout variant,
+launch_at:2026-10-21T11:47:00.000Z and totals_verified:true. November's meter
+was 1,442 cents. Local launch, enable and fixed $50/$100 target settings
+still agree with the live endpoint.
+
+D1 rotation_events snapshot restricted to the first full restart hour
+(October 21, 12:00 UTC) through this review; prior runs are not pooled:
+
+| Variant | Appeal | View events | Click events | Clicks / views | Verified unique exposed | Verified unique completed donors | Attributable revenue |
+|---|---|---:|---:|---:|---:|---:|---:|
+| A | Existing appeal | 25,940 | 94 | 0.36% | NA | NA | NA |
+| B | $50 goal | 25,679 | 152 | 0.59% | NA | NA | NA |
+| C | $100 goal | 26,118 | 154 | 0.59% | NA | NA | NA |
+
+The ledger contains 7 unrefunded payments totaling 7,496 cents since the
+October 21 at 11:47 UTC restart. November has 2 unrefunded payments totaling
+1,442 cents, matching the live monthly meter. Since the November 4 snapshot,
+that is one additional payment and $10.00. The $74.96 restarted-run total
+and $14.42 November-to-date meter cover different periods. They are ledger
+payment totals, not unique donor counts or verified appeal conversions.
+
+Decision: continue; no early conversion winner, no rollout and no final
+inconclusive verdict before day 42. B and C are nearly tied on raw click
+rate and do not establish a single winning goal. With 7 payments in the
+entire run, no candidate can meet even the restarted protocol's 10-payment
+floor, and the heartbeat's 15 unique donors in every arm is also unmet.
+Verified per-variant unique exposures, completed donors, attributable
+revenue and independently checked reader guardrails remain unavailable.
+No payment-to-variant attribution was inferred from timestamps, clicks,
+click windows or the account-wide total. The eligibility condition for
+scripts/review_donation_experiment.js is unmet, so it was not run. The
+rotation report was not used because it credits payments by timestamps,
+contrary to the current heartbeat's explicit attribution restriction.
+
+Checkpoint dates from the recorded October 21 at 11:47 UTC restart:
+
+| Checkpoint | UTC | America/New_York |
+|---|---|---|
+| Day 7 (heartbeat schedule) | October 28, 11:47 | October 28, 7:47 a.m. EDT |
+| Day 14 (heartbeat schedule) | November 4, 11:47 | November 4, 6:47 a.m. EST |
+| Day 21 (restart protocol's first formal look) | November 11, 11:47 | November 11, 6:47 a.m. EST |
+| Day 28 (heartbeat schedule) | November 18, 11:47 | November 18, 6:47 a.m. EST |
+| Day 42 (both schedules' final look) | December 2, 11:47 | December 2, 6:47 a.m. EST |
+
+This review started at 08:57 UTC (3:57 a.m. EST), approximately 20.88 days
+into the restart, before the formal day-21 checkpoint at 11:47 UTC today.
+It is a health check and must not be presented as the completed day-21 look.
+The next weekly checkpoint is November 18; the final look remains December 2.
+If the final look is inconclusive, recommend returning to existing appeal A
+and documenting a smaller follow-up test rather than choosing a winner.
+
+The automation still carries its original equal-visitor, four-look,
+verified-donor rules, while the runbook describes hourly rotation and
+timestamp-credited payment estimates at days 21 and 42. The November 4
+request for an owner choice of review method remains unanswered in this
+thread; no alternative standard was assumed. Resolve that discrepancy
+before choosing any winner. The automation file remains ACTIVE with its
+original six-occurrence weekly limit and October 8 UTC creation time;
+verify/extend follow-up coverage through December 2, since it predates the
+October 21 restart. Automation settings were not changed in this review.
+
+Only this local ledger entry was written. Production, deployments, secrets,
+rollout settings and homepage wording were unchanged. Existing wording
+approval and deployment requirements remain in force.
+
+## Scheduled review - November 18, 2026
+
+Production checks were read-only. PR #51 remains MERGED. At 09:04:05 UTC the
+live /goal endpoint returned HTTP 200, ready:true, experiment_active:true,
+experiment id support_goal_2026_10t, schedule_variant:A, no rollout variant,
+launch_at:2026-10-21T11:47:00.000Z and totals_verified:true. November's meter
+was 3,356 cents. Fixed goals remain B=$50 and C=$100; no configuration drift
+was observed between the local launch settings and the live API.
+
+D1 rotation_events snapshot restricted to the first complete restart hour
+(October 21, 12:00 UTC) through this review, excluding prior archived runs:
+
+| Variant | Appeal | View events | Click events | Clicks / views | Verified unique exposed | Verified unique completed donors | Attributable revenue |
+|---|---|---:|---:|---:|---:|---:|---:|
+| A | Existing appeal | 38,871 | 134 | 0.34% | NA | NA | NA |
+| B | $50 goal | 36,930 | 185 | 0.50% | NA | NA | NA |
+| C | $100 goal | 37,572 | 202 | 0.54% | NA | NA | NA |
+
+The ledger contains 9 unrefunded payments totaling 9,410 cents since the
+October 21 at 11:47 UTC restart. November contains 4 unrefunded payments
+for 3,356 cents, matching the live November meter. Since the November 11
+snapshot, the ledger added 2 payments and $19.14. The $94.10 full restarted
+run total and $33.56 November-to-date meter refer to different periods.
+They are payment totals, not verified unique donor counts or verified
+appeal conversions. No payment was attributed to a variant using timestamps,
+clicks, click windows or account-wide totals.
+
+Decision: continue; no early conversion winner and no rollout. The entire
+restarted run still has fewer than the new protocol's 10-payment candidate
+minimum, and cannot satisfy the heartbeat's 15 unique donors in each arm.
+C has the highest raw click rate, but its lift over B is below 20%; this is
+not a clear overall winner even under the retired click-based criteria.
+Per-variant verified unique exposures, completed donors, attributable
+revenue and independently checked reader guardrails remain unavailable.
+The eligibility condition for scripts/review_donation_experiment.js is not
+met, so it was not run. The timestamp-crediting rotation report was not
+used to infer conversions, as the current heartbeat explicitly forbids it.
+
+Review dates from the recorded October 21 at 11:47 UTC restart:
+
+| Checkpoint | UTC | America/New_York |
+|---|---|---|
+| Day 7 (heartbeat schedule) | October 28, 11:47 | October 28, 7:47 a.m. EDT |
+| Day 14 (heartbeat schedule) | November 4, 11:47 | November 4, 6:47 a.m. EST |
+| Day 21 (restart protocol's first formal look) | November 11, 11:47 | November 11, 6:47 a.m. EST |
+| Day 28 (heartbeat schedule) | November 18, 11:47 | November 18, 6:47 a.m. EST |
+| Day 42 (both schedules' final look) | December 2, 11:47 | December 2, 6:47 a.m. EST |
+
+This review started at 09:03 UTC (4:03 a.m. EST), about 27.89 days into the
+restart and before today's 11:47 UTC day-28 checkpoint. This snapshot must
+not be presented as a completed day-28 formal look. The restarted hourly
+protocol's next formal look is day 42, December 2 at 6:47 a.m. EST. A final
+review must occur at or after that instant; if still inconclusive, recommend
+returning to appeal A and a smaller follow-up test. It is premature to
+make a final inconclusive decision or switch appeals during this review.
+
+The automation's original verified-conversion, four-look instruction still
+conflicts with the current hourly-rotation, two-look runbook. The owner's
+review-method clarification requested November 4 is still absent from this
+thread. No alternative attribution standard or analysis rule was assumed.
+The automation file remains ACTIVE with the original six-occurrence weekly
+limit, created October 8 UTC. This is the sixth observed weekly occurrence
+(October 14, 21, 28; November 4, 11, 18); continued coverage on November 25
+and December 2 is not assured. Next operational action is to arrange those
+remaining checks, with December 2 at or after 11:47 UTC, and resolve the
+analysis-method discrepancy before selecting a winner. The scheduled
+read-only review did not change the automation's scope or schedule.
+
+Only this local ledger entry was written. Production, deployment settings,
+secrets, rollout controls and homepage wording were unchanged. Existing
+copy-approval and deployment requirements remain in force.
+
+## Scheduled review - December 2, 2026 (before final cutoff)
+
+This is an early snapshot, NOT the completed day-42 review. The heartbeat fired
+at 09:03 UTC, before the December 2 at 11:47 UTC cutoff (6:47 a.m. EST) for the
+October 21 at 11:47 UTC restart. Final results must be captured after that cutoff.
+
+Read-only production checks: /goal returned HTTP 200 at 09:03:58 UTC with
+ready:true, experiment_active:true, totals_verified:true, experiment id
+support_goal_2026_10t, schedule_variant:C, no rollout variant and launch_at
+2026-10-21T11:47:00.000Z. The December meter was 1,403 cents. Fixed targets
+remain B=$50 and C=$100. The GitHub connector independently confirmed PR #51
+is merged (October 9); the local gh CLI's authentication failed, so its error
+was not mistaken for a PR state change.
+
+D1 rotation_events snapshot from the first complete restart hour (October 21
+at 12:00 UTC) through this early review, without pooling archived earlier runs:
+
+| Variant | Appeal | View events | Click events | Clicks / views | Verified unique exposed | Verified unique completed donors | Attributable revenue |
+|---|---|---:|---:|---:|---:|---:|---:|
+| A | Existing appeal | 66,101 | 187 | 0.28% | NA | NA | NA |
+| B | $50 goal | 59,144 | 271 | 0.46% | NA | NA | NA |
+| C | $100 goal | 59,468 | 308 | 0.52% | NA | NA | NA |
+
+The ledger contains 16 unrefunded payments totaling 15,600 cents since the
+October 21 at 11:47 UTC restart. December has 2 unrefunded payments totaling
+1,403 cents, matching the API's monthly meter. Since the November 18 snapshot,
+the ledger added 7 payments and $61.90. The $156.00 whole-run ledger total
+and $14.03 December-to-date meter cover different periods. These are payment
+totals, not unique donors or verified appeal conversions. No per-variant
+payments or revenue were inferred from timestamps, clicks or the totals.
+
+Decision for this early check: no verified conversion winner; await the actual
+cutoff. The data condition for scripts/review_donation_experiment.js remains
+unmet: comparable verified unique exposures, per-variant unique completed
+donors, attributable revenue and independently checked reader guardrails
+are unavailable. Do not replace those with raw click rates or timestamp
+crediting. C has the highest raw click rate but its lift over B is below
+20%; it is not a clear overall winner under the retired click rule either.
+
+The original four-look dates from the actual restart are October 28,
+November 4, November 18 and December 2, all at 11:47 UTC (October 28 at
+7:47 a.m. EDT; the November/December dates at 6:47 a.m. EST). The restarted
+rotation runbook's extra day-21 look was November 11. The final deadline
+is unchanged: December 2 at 11:47 UTC, not this early 09:03 UTC check.
+
+The stale recurring automation was updated through the supported automation
+API to make a final follow-up later on December 2 after the cutoff, with
+its calendar schedule expiring the same day. The update was confirmed ACTIVE.
+Its prompt now identifies the actual hourly-rotation experiment and launch,
+separates old runs, preserves the explicit prohibition on timestamp-based
+verified attribution, and requests a final snapshot bounded by the real
+cutoff. This is a factual/timing correction, not permission to use hourly
+payment estimates or to change the stopping standard. No owner reply to
+the November 4 methodology question has been assumed. The final follow-up
+must delete the automation once the review is complete.
+
+At the final look, if verified attribution is still unavailable, record
+INCONCLUSIVE and recommend retaining/restoring appeal A, with a smaller
+two-appeal follow-up that has verifiable donation attribution. Verify whether
+the endpoint automatically ends enrollment; do not claim that all rendered
+pages reverted without observing them. The final-hour counter bucket must
+not mix post-cutoff events with experiment events; exclude or explicitly
+identify that boundary if the aggregate bucket cannot be split.
+
+The local ledger and the review automation were updated. No production
+website deployment, rollout, secret or homepage wording was changed.
+Existing copy-approval and deployment requirements remain in force.
+
+## Final look - day 42, December 2, 2026 (after cutoff)
+
+Run at 12:02 UTC, after the December 2 at 11:47 UTC cutoff, with
+`node scripts/donation_rotation_report.mjs` (time-rotated restart protocol,
+payments credited by the UTC hour of the payment time, counted from
+October 21 at 12:00 UTC, earlier runs not pooled).
+
+| Appeal | Hours | Views | Clicks | Click rate | Payments | Raised | Payments / 1k views | $ / 1k views |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| A existing appeal | 336 | 66,275 | 188 | 0.28% | 5 | $55.54 | 0.08 | 0.84 |
+| B $50 goal | 335 | 59,249 | 271 | 0.46% | 10 | $89.71 | 0.17 | 1.51 |
+| C $100 goal | 336 | 59,629 | 310 | 0.52% | 1 | $10.75 | 0.02 | 0.18 |
+
+Total 16 payments, $156.00, matching the ledger. Pairwise exact tests
+(needs p < 0.0083): A vs B 0.1947, A vs C 0.2227, B vs C 0.0062.
+
+Decision under the pre-registered rule: INCONCLUSIVE, the existing appeal (A)
+stays. B has 10 payments and a rate more than 20% above both others, and it
+beats C at the required level, but it does not beat A (p = 0.19), so it is not
+a winner. C is the one settled result: most clicks, fewest payments, and
+significantly behind B.
+
+State after cutoff: `/goal` at 12:02:50 UTC returned experiment_active:false,
+schedule_variant:null, rollout_variant:null, so the rotation has ended on its
+own. The rendered pages were not inspected in this look. No deployment, rollout
+or wording change was made. Non-USD payments are only in the ledger if entered
+by hand; none were reported for this run.
+
+Proposed follow-up (not started, needs Nick's go): a two-appeal test, A against
+B only, same hourly rotation and payment-time crediting. Dropping C puts half
+of all hours on each appeal instead of a third.
+
+## Final review - December 2, 2026 (after cutoff)
+
+FINAL CONVERSION RESULT: INCONCLUSIVE. No donation-conversion or revenue winner
+has been established. Recommend retaining/restoring the existing appeal A;
+do not roll out either fundraising target as a proven monetization winner.
+
+The experiment interval was October 21 at 11:47 UTC through December 2 at
+11:47 UTC, exactly 42 days. The final review began after the deadline at
+12:01 UTC (7:01 a.m. EST). Original four-look dates, measured from the
+actual restart, were October 28, November 4, November 18 and December 2 at
+11:47 UTC. The deployed hourly-rotation protocol's additional day-21 look
+was November 11. The final conclusion does not change the pre-registered
+stopping standard or treat earlier archived runs as part of this interval.
+
+Verified at 12:01:28 UTC: /goal returned HTTP 200, ready:true,
+experiment_active:false, schedule_variant:null, rollout_variant:null,
+launch_at:2026-10-21T11:47:00.000Z, experiment id support_goal_2026_10t,
+fixed goals B=5,000 cents/C=10,000 cents and totals_verified:true.
+Enrollment ended automatically without a deployment. The December meter
+was 1,403 cents. The GitHub connector confirmed PR #51 is closed and merged,
+with its October 9 merge timestamp.
+
+Final raw D1 event snapshot, excluding previous runs and ambiguous boundaries:
+
+| Variant | Appeal | View events | Click events | Clicks / views | Verified unique exposed | Verified unique completed donors | Attributable revenue |
+|---|---|---:|---:|---:|---:|---:|---:|
+| A | Existing appeal | 66,275 | 188 | 0.28% | NA | NA | NA |
+| B | $50 goal | 59,144 | 271 | 0.46% | NA | NA | NA |
+| C | $100 goal | 59,629 | 310 | 0.52% | NA | NA | NA |
+
+Event boundary: October 21 at 12:00 UTC inclusive through December 2 at
+11:00 UTC exclusive. The first 13 minutes after restart share an hour
+bucket with the prior run and are excluded. The final 47 experiment
+minutes share the 11:00-12:00 bucket with post-cutoff time; because those
+aggregate rows cannot be split, that bucket is also excluded. It currently
+contains 105 B view events and no recorded click events. They were not
+silently counted as either all experiment traffic or all post-cutoff traffic.
+The event table therefore covers complete unambiguous hours, not every
+minute of the 42-day interval, and counts events rather than unique users.
+
+Payment facts were separately queried over the exact experiment interval:
+created_at >= October 21 at 11:47 UTC AND created_at < December 2 at 11:47 UTC,
+refunded=0. The ledger contains 16 unrefunded payments totaling 15,600 cents
+($156.00). December contributes 2 payments totaling 1,403 cents ($14.03),
+matching the live monthly meter. These values are as-of-review ledger facts,
+not verified unique donors, per-appeal conversions or attributable revenue;
+late deliveries/refunds may later change the ledger. No payment was assigned
+to an appeal using its timestamp, clicks, click proximity or the account total.
+
+Missing decision inputs remain verified comparable per-variant unique
+exposures, unique completed donors, attributable revenue and independently
+checked reader guardrails. Thus scripts/review_donation_experiment.js was
+not eligible to run. The timestamp-crediting rotation report was not used
+as a substitute. With only 16 payments across the entire interval, the
+original 15-unique-donors-in-every-arm requirement could not be satisfied
+in any case. Raw clicks suggest greater support-link engagement for goal
+appeals, but C's lift over B is below the original 20% requirement and
+these event counts do not establish which appeal improved donations.
+No comparison p-values or a statistical winner were fabricated.
+
+Read-only public-source check: the live homepage references
+/donation-experiment.js?v=20261021a, and both fetched successfully. Its
+published script returns before applying B/C when experiment_active is
+false and no rollout variant is set, leaving the original appeal on a
+fresh load. This is source-level evidence only: no rendered browser page
+was observed, and already-open pages were not inspected. Do not claim
+that every visitor's visible page was changed or visually verified.
+
+Next smaller test: compare A against one fixed goal appeal, using checkout
+metadata or another independently validated payment-to-variant link before
+launch. Freeze the targets, copy, meter baseline, review times and decision
+metric in advance; use comparable unique exposure denominators. The goal
+appeals' higher click counts can inform that next hypothesis, but are not
+proof of increased donations. An hourly-block estimate would require a
+separately agreed analysis standard and must remain labeled as an estimate.
+No such owner approval was assumed in this review.
+
+The final results were saved locally. No production deployment, secret,
+rollout control or homepage wording was changed. Existing approval and
+deployment requirements remain in force. This completes the scheduled
+experiment review; retire the automation to prevent stale follow-ups.
+
+Automation closure confirmed December 2, 2026: automation_update returned deleteStatus=deleted for review-read-aloud-donation-experiment. Scheduled follow-ups have stopped because the final review is complete.
+
+## Round 2 - A vs B (launch December 2, 2026 at 15:00 UTC)
+
+Nick approved on December 2 ("go") after the round-1 final look. Pre-registered
+here before any round-2 data exists.
+
+**Design.** Same hourly rotation and payment-time crediting as round 1, with the
+$100 goal (C) dropped. Hours alternate A, B and each UTC day starts one step
+later, so each appeal gets 12 hours a day and every weekday+hour pair shows each
+appeal once every 14 days. Run: 84 days, 2026-12-02T15:00Z to 2027-02-24T15:00Z
+(exactly balanced: 1,008 hours each, every hour of the day 42 times each, every
+weekday+hour pair 6 times each). Wording, $50 target and monthly meter are
+unchanged from round 1; the meter still counts each calendar month from the
+1st (December's opens at $14.03). The experiment id `support_goal_2026_10t` is
+reused because the site script pins it; round-2 data is separated by launch
+time (`schedule.mjs` keeps the round-1 three-way schedule for earlier hours).
+Config: `EXPERIMENT_LAUNCH_UTC` + `EXPERIMENT_DAYS = "84"` in wrangler.toml,
+`ROUND2_LAUNCH_UTC` in schedule.mjs (the report refuses to run if they differ).
+
+**Why 84 days.** Simulated on round-1 traffic (about 2,200 banner views per
+appeal per day, about 0.2 payments per appeal per day): if B truly doubles A,
+the test finds it 35% of the time at 42 days, 47% at 56, 66% at 84. If B is
+only 1.5x A, even 84 days finds it about 27% of the time.
+
+**Decision rule.**
+- Primary: payments per 1,000 views, two-sided exact conditional binomial test
+  (same test as round 1), one pair only.
+- Looks: day 42 (2027-01-13 15:00Z), early stop only if p < 0.005; day 84
+  (2027-02-24 15:00Z), p < 0.048. A proven winner also needs at least 10
+  payments and a rate at least 20% above the other.
+- Practical rule at day 84 if nothing is proven: keep the leader if it has at
+  least 10 payments and a rate at least 20% above the other; otherwise keep A.
+  This is a banner wording choice that can be reversed at no cost, so the
+  money-weighted call is to keep the likely better appeal rather than default
+  to A; the record must say "not proven" either way.
+- Reported, not tested: dollars per 1,000 views, click rate, 30-minute
+  click-credit sensitivity.
+
+Report: `node scripts/donation_rotation_report.mjs` (now reads the arm list,
+length and looks from the config). Kill switch unchanged:
+`EXPERIMENT_ENABLED = "false"` and redeploy; everyone sees A.

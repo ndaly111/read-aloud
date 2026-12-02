@@ -59,8 +59,9 @@ async function currentGoal(env, request) {
   // Donation-level ATTRIBUTION is a reporting label, not a launch gate: Buy Me a Coffee's
   // webhook payload carries no variant/referrer field, so a payment join may never exist.
   // The measurable per-variant outcome is the support click, so the test runs on that.
+  const days = Number(env.EXPERIMENT_DAYS || 42);
   const active = !rollout && env.EXPERIMENT_ENABLED === 'true' &&
-    Number.isFinite(launch) && launch <= today.getTime() && today.getTime() - launch < 42 * 86400000;
+    Number.isFinite(launch) && launch <= today.getTime() && today.getTime() - launch < days * 86400000;
   return json({
     ready: true, currency: 'USD',
     month_label: new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(today),
