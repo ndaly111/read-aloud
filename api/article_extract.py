@@ -57,7 +57,9 @@ async def _public_address(host: str, port: int) -> str:
         ip = ipaddress.ip_address(addr.split("%")[0])
         if not ip.is_global or ip.is_multicast:
             raise ExtractError("That link points to a private address.", 400)
-    return sorted(addrs)[0]
+    # IPv4 first: the servers have no IPv6 route, and a plain string sort put
+    # IPv6 ahead for any site whose IPv4 address starts with 3-9 (Yahoo, PBS).
+    return sorted(addrs, key=lambda a: (":" in a, a))[0]
 
 
 def _check_url(url: str):

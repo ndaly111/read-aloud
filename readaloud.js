@@ -325,6 +325,7 @@ let estimateStartChar = 0;
 let estimateStartSeconds = 0;
 let chunkStartSeconds = 0;
 let isSpeaking = false;
+let linkLoad = null; // the article fetch in flight, if any (see loadFromUrl)
 let boundarySeen = false;
 let isPaused = false;
 let useNeuralTTS = true; // Prefer neural voices
@@ -810,6 +811,21 @@ if (voiceSel) voiceSel.addEventListener('change', () => {
 /* ========== START SPEAK ========== */
 function startSpeak() {
   if (isSpeaking) return;
+  // A link on its own is never read out letter by letter: get the article it
+  // points to first. This covers a link the paste handler never saw (typed,
+  // dropped, autofilled), a Start tap while the article is still loading, and
+  // a link left in the box after a failed fetch.
+  const link = linkLoad ? null : linkFromText(txt.value);
+  if (linkLoad || link) {
+    initSharedAudio(); // unlock audio inside this tap; the reading starts after the fetch
+    (linkLoad || loadFromUrl(link)).then((loaded) => {
+      if (!loaded || isSpeaking || linkFromText(txt.value)) return;
+      // Browser voices must start inside a tap, which the fetch has outlived.
+      if (voiceSel.value.split(':')[0] === 'neural' && apiAvailable) startSpeak();
+      else setStatus('Article loaded. Press Start to listen.');
+    });
+    return;
+  }
   if (!txt.value.trim()) {
     showError('Please type or paste some text first.');
     setStatus('Ready');
@@ -2719,12 +2735,21 @@ async function loadFile(file) {
 // Paste a web link (or open read-aloud.com/?url=...) and the server pulls the
 // article text out of the page, like Safari's reader view.
 function linkFromText(text) {
-  const s = (text || '').trim();
+  let s = (text || '').trim();
+  if (/^www\.[^\s.]+\.\S+$/i.test(s)) s = 'https://' + s;
   if (!/^https?:\/\/\S+$/i.test(s)) return null;
   try { return new URL(s).href; } catch (e) { return null; }
 }
 
-async function loadFromUrl(url) {
+// Resolves true once the article text is in the box, false otherwise.
+function loadFromUrl(url) {
+  if (!linkLoad) {
+    linkLoad = fetchArticle(url).catch(() => false).finally(() => { linkLoad = null; });
+  }
+  return linkLoad;
+}
+
+async function fetchArticle(url) {
   if (isSpeaking) stopAll();
   clearError();
   invalidateSavedReading();
@@ -2751,7 +2776,7 @@ async function loadFromUrl(url) {
       }
       const data = await res.json().catch(() => null);
       if (res.ok && data && data.text) {
-        if (txt.value !== url) return; // the reader changed the text meanwhile
+        if (txt.value !== url) return false; // the reader changed the text meanwhile
         let text = data.text;
         const truncated = text.length > FILE_MAX_CHARS;
         if (truncated) text = text.slice(0, FILE_MAX_CHARS);
@@ -2765,7 +2790,7 @@ async function loadFromUrl(url) {
         setStatus(truncated
           ? `Loaded the first ${FILE_MAX_CHARS.toLocaleString()} characters of the article`
           : 'Ready');
-        return;
+        return true;
       }
       // 404/5xx without a message means this server lacks the feature; try the next one.
       if (data && typeof data.detail === 'string' && res.status !== 404) {
@@ -2775,6 +2800,7 @@ async function loadFromUrl(url) {
     }
     showError(message);
     setStatus('Ready');
+    return false;
   } finally {
     txt.readOnly = false;
   }
