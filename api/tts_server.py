@@ -250,10 +250,8 @@ VOICES = {
     "en-US-SaraNeural": {"name": "Sara", "gender": "Female", "locale": "en-US", "style": "cheerful"},
 
     # English - UK
-    "en-GB-SoniaNeural": {"name": "Sonia", "gender": "Female", "locale": "en-GB", "style": "professional"},
-    "en-GB-RyanNeural": {"name": "Ryan", "gender": "Male", "locale": "en-GB", "style": "cheerful"},
-    "en-GB-LibbyNeural": {"name": "Libby", "gender": "Female", "locale": "en-GB", "style": "warm"},
-    "en-GB-ThomasNeural": {"name": "Thomas", "gender": "Male", "locale": "en-GB", "style": "calm"},
+    "en-GB-HollieNeural": {"name": "Hollie", "gender": "Female", "locale": "en-GB", "style": "friendly"},
+    "en-GB-OliverNeural": {"name": "Oliver", "gender": "Male", "locale": "en-GB", "style": "friendly"},
 
     # English - Australia
     "en-AU-NatashaNeural": {"name": "Natasha", "gender": "Female", "locale": "en-AU", "style": "friendly"},
@@ -266,15 +264,15 @@ VOICES = {
     "es-MX-JorgeNeural": {"name": "Jorge", "gender": "Male", "locale": "es-MX", "style": "standard"},
 
     # French
-    "fr-FR-DeniseNeural": {"name": "Denise", "gender": "Female", "locale": "fr-FR", "style": "standard"},
-    "fr-FR-HenriNeural": {"name": "Henri", "gender": "Male", "locale": "fr-FR", "style": "standard"},
+    "fr-FR-YvetteNeural": {"name": "Yvette", "gender": "Female", "locale": "fr-FR", "style": "standard"},
+    "fr-FR-YvesNeural": {"name": "Yves", "gender": "Male", "locale": "fr-FR", "style": "standard"},
 
     # German
-    "de-DE-KatjaNeural": {"name": "Katja", "gender": "Female", "locale": "de-DE", "style": "standard"},
-    "de-DE-ConradNeural": {"name": "Conrad", "gender": "Male", "locale": "de-DE", "style": "standard"},
+    "de-DE-TanjaNeural": {"name": "Tanja", "gender": "Female", "locale": "de-DE", "style": "standard"},
+    "de-DE-ChristophNeural": {"name": "Christoph", "gender": "Male", "locale": "de-DE", "style": "standard"},
 
     # Italian
-    "it-IT-ElsaNeural": {"name": "Elsa", "gender": "Female", "locale": "it-IT", "style": "standard"},
+    "it-IT-IsabellaNeural": {"name": "Isabella", "gender": "Female", "locale": "it-IT", "style": "standard"},
     "it-IT-DiegoNeural": {"name": "Diego", "gender": "Male", "locale": "it-IT", "style": "standard"},
 
     # Portuguese
@@ -305,6 +303,30 @@ VOICES = {
     "mr-IN-AarohiNeural": {"name": "Aarohi", "gender": "Female", "locale": "mr-IN", "style": "standard"},
     "mr-IN-ManoharNeural": {"name": "Manohar", "gender": "Male", "locale": "mr-IN", "style": "standard"},
 }
+
+# Voices Microsoft has retired from Edge (found 2026-12-16). Its service still
+# accepts each old id but speaks it with the voice on the right — measured:
+# identical audio and word timings — so the site was presenting e.g. Hollie
+# under Sonia's name. Old ids stay accepted (pages already open, cached
+# scripts, direct API callers) and are served as the voice that really speaks,
+# which also keeps them working if Microsoft ever drops the old ids outright.
+# Check for new retirements with: python api/selftest_voices.py --live
+RETIRED_VOICES = {
+    "en-GB-SoniaNeural": "en-GB-HollieNeural",
+    "en-GB-LibbyNeural": "en-GB-HollieNeural",
+    "en-GB-RyanNeural": "en-GB-OliverNeural",
+    "en-GB-ThomasNeural": "en-GB-OliverNeural",
+    "fr-FR-DeniseNeural": "fr-FR-YvetteNeural",
+    "fr-FR-HenriNeural": "fr-FR-YvesNeural",
+    "de-DE-KatjaNeural": "de-DE-TanjaNeural",
+    "de-DE-ConradNeural": "de-DE-ChristophNeural",
+    "it-IT-ElsaNeural": "it-IT-IsabellaNeural",
+}
+
+
+def canonical_voice(voice: str) -> str:
+    """The voice id that is actually spoken for a requested id."""
+    return RETIRED_VOICES.get(voice, voice)
 
 
 class TTSRequest(BaseModel):
@@ -462,6 +484,7 @@ async def text_to_speech(request: Request, body: TTSRequest):
         raise HTTPException(status_code=429, detail="Rate limit exceeded. Please wait a moment.")
 
     # Validate voice
+    body.voice = canonical_voice(body.voice)
     if body.voice not in VOICES:
         raise HTTPException(
             status_code=400,
@@ -548,6 +571,7 @@ async def text_to_speech_timed(request: Request, body: TimedTTSRequest):
     if not check_rate_limit(_client_ip(request)):
         raise HTTPException(status_code=429, detail="Rate limit exceeded. Please wait a moment.")
 
+    body.voice = canonical_voice(body.voice)
     if body.voice not in VOICES:
         raise HTTPException(
             status_code=400,
