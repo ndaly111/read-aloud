@@ -17,7 +17,7 @@ const fixtures = [
   'a'.repeat(399) + '\u{1F680}' + 'b'.repeat(1800),
   ('\u{1F680}\u{1D400}\u{20BB7}').repeat(700),
 ];
-for (const voice of ['en-GB-SoniaNeural', 'vi-VN-HoaiMyNeural', 'en-US-AriaNeural', 'en-US-GuyNeural']) {
+for (const voice of ['en-GB-HollieNeural', 'vi-VN-HoaiMyNeural', 'en-US-AriaNeural', 'en-US-GuyNeural']) {
   const maxLen = ctx.segmentCharsForVoice(voice);
   for (const text of fixtures) {
     const segments = ctx.segmentTextWithOffsets(text, maxLen);
@@ -38,7 +38,7 @@ for (const voice of ['en-GB-SoniaNeural', 'vi-VN-HoaiMyNeural', 'en-US-AriaNeura
 }
 assert.equal(ctx.segmentCharsForVoice('en-US-AriaNeural'), 1200);
 assert.equal(ctx.segmentCharsForVoice('en-US-GuyNeural'), 1200);
-assert.equal(ctx.segmentCharsForVoice('en-GB-SoniaNeural'), 400);
+assert.equal(ctx.segmentCharsForVoice('en-GB-HollieNeural'), 400);
 assert.equal(ctx.segmentCharsForVoice('vi-VN-HoaiMyNeural'), 400);
 
 // The player must actually use the chosen limit; downloads share these sections.
@@ -54,11 +54,11 @@ Object.assign(ctx, {
 const playerStart = source.indexOf('async function useTimedNeuralSpeech(');
 const playerEnd = source.indexOf('// Play one fetched segment', playerStart);
 vm.runInContext(source.slice(playerStart, playerEnd), ctx);
-ctx.useTimedNeuralSpeech('en-GB-SoniaNeural');
+ctx.useTimedNeuralSpeech('en-GB-HollieNeural');
 assert.ok(ctx.timed.segments.every(s => s.text.length <= 400));
 assert.equal(ctx.lastRead.segments, ctx.timed.segments);
 const cached = ctx.timed.segments;
-ctx.useTimedNeuralSpeech('en-GB-SoniaNeural');
+ctx.useTimedNeuralSpeech('en-GB-HollieNeural');
 assert.equal(ctx.timed.segments, cached);
 ctx.useTimedNeuralSpeech('en-US-AriaNeural');
 assert.ok(ctx.timed.segments.some(s => s.text.length > 400));

@@ -192,26 +192,29 @@ function setMediaPlaybackState(state) {
 }
 
 // Premium Neural Voices - simplified list (best voices only)
+// Ids and names must be the voice Microsoft really speaks: it retires voices
+// and silently answers the old id in a new voice (12/16: Sonia was Hollie).
+// Check with: python api/selftest_voices.py --live
 const NEURAL_VOICES = {
   en: [
     { id: 'en-US-AriaNeural', name: 'Aria (US)', gender: 'Female' },
     { id: 'en-US-GuyNeural', name: 'Guy (US)', gender: 'Male' },
-    { id: 'en-GB-SoniaNeural', name: 'Sonia (UK)', gender: 'Female' },
+    { id: 'en-GB-HollieNeural', name: 'Hollie (UK)', gender: 'Female' },
   ],
   es: [
     { id: 'es-MX-DaliaNeural', name: 'Dalia', gender: 'Female' },
     { id: 'es-ES-AlvaroNeural', name: 'Alvaro', gender: 'Male' },
   ],
   fr: [
-    { id: 'fr-FR-DeniseNeural', name: 'Denise', gender: 'Female' },
-    { id: 'fr-FR-HenriNeural', name: 'Henri', gender: 'Male' },
+    { id: 'fr-FR-YvetteNeural', name: 'Yvette', gender: 'Female' },
+    { id: 'fr-FR-YvesNeural', name: 'Yves', gender: 'Male' },
   ],
   de: [
-    { id: 'de-DE-KatjaNeural', name: 'Katja', gender: 'Female' },
-    { id: 'de-DE-ConradNeural', name: 'Conrad', gender: 'Male' },
+    { id: 'de-DE-TanjaNeural', name: 'Tanja', gender: 'Female' },
+    { id: 'de-DE-ChristophNeural', name: 'Christoph', gender: 'Male' },
   ],
   it: [
-    { id: 'it-IT-ElsaNeural', name: 'Elsa', gender: 'Female' },
+    { id: 'it-IT-IsabellaNeural', name: 'Isabella', gender: 'Female' },
     { id: 'it-IT-DiegoNeural', name: 'Diego', gender: 'Male' },
   ],
   pt: [
@@ -860,7 +863,7 @@ const SHORT_SEGMENT_CHARS = 400;
 // These voices can keep streaming valid audio beyond the server's 20-second
 // synthesis ceiling. Shorter sections avoid timing out a healthy connection
 // and sending the rest of the reading to the metered Render backup.
-const SLOW_GENERATING_VOICES = new Set(['en-GB-SoniaNeural', 'vi-VN-HoaiMyNeural']);
+const SLOW_GENERATING_VOICES = new Set(['en-GB-HollieNeural', 'vi-VN-HoaiMyNeural']);
 function segmentCharsForVoice(voiceId) {
   return SLOW_GENERATING_VOICES.has(voiceId) ? SHORT_SEGMENT_CHARS : SEGMENT_CHARS;
 }

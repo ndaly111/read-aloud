@@ -105,13 +105,13 @@ const server = http.createServer((req, res) => {
 
   const voice = await page.evaluate(() => {
     const sel = document.getElementById('voice');
-    const opt = [...sel.options].find(o => o.value === 'neural:en-GB-SoniaNeural') ||
+    const opt = [...sel.options].find(o => o.value === 'neural:en-GB-HollieNeural') ||
       [...sel.options].find(o => o.value.startsWith('neural:'));
     if (opt) { sel.value = opt.value; sel.dispatchEvent(new Event('change', { bubbles: true })); }
     return sel.value;
   });
   console.log('voice selected:', voice);
-  if (voice !== 'neural:en-GB-SoniaNeural') throw new Error('UK Sonia voice unavailable in test');
+  if (voice !== 'neural:en-GB-HollieNeural') throw new Error('UK Hollie voice unavailable in test');
 
   await page.evaluate(() => {
     document.getElementById('start').click();
