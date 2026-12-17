@@ -128,8 +128,10 @@
         if (link) link.addEventListener('click', () => track('donation_support_click', rollout));
         return;
       }
-      if (data.experiment_active !== true || !Number.isFinite(launch) ||
-          launch > now || now - launch >= 42 * 86400000) return;
+      // The Worker alone decides when a round ends (EXPERIMENT_DAYS). A second day limit here
+      // (42) would have hidden appeal B from day 42 of round 2 (84 days) while the Worker
+      // kept crediting donations to it.
+      if (data.experiment_active !== true || !Number.isFinite(launch) || launch > now) return;
 
       const variant = data.schedule_variant;
       if (!VARIANTS.includes(variant)) return;

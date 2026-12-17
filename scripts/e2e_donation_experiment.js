@@ -76,7 +76,7 @@ const goal = () => ({ ready: true, experiment_active: true, experiment_id: 'supp
     assert.deepEqual(a.beacons, [{ experiment_id: 'support_goal_2026_10t', variant: 'A', event: 'view' }]);
     const b = await scenario({ consent: 'accepted' });
     await b.page.waitForFunction(() => document.querySelector('progress')?.value === 4250);
-    assert((await b.page.locator('.support-goal__totals').textContent()).startsWith('$42.50 of $50'));
+    assert((await b.page.locator('.support-goal__totals').textContent()).endsWith('$42.50 of $50'));
     assert.equal(await b.page.locator('.support-goal__progress').getAttribute('max'), '5000');
     assert.equal(await b.page.locator('.coffeeBtn').getAttribute('href'), 'https://coff.ee/readaloud');
     assert.equal(await b.page.evaluate(() => localStorage.getItem('ra_support_exp_202610')), null);
@@ -103,7 +103,7 @@ const goal = () => ({ ready: true, experiment_active: true, experiment_id: 'supp
     await a.context.close(); await b.context.close();
     const c = await scenario({ variant: 'C', consent: 'accepted' });
     await c.page.waitForFunction(() => document.querySelector('#supportBar').dataset.donationVariant === 'C');
-    assert((await c.page.locator('.support-goal__totals').textContent()).startsWith('$42.50 of $100'));
+    assert((await c.page.locator('.support-goal__totals').textContent()).endsWith('$42.50 of $100'));
     assert.equal(await c.page.locator('.support-goal__progress').getAttribute('max'), '10000');
     assert.equal((await c.page.evaluate(() => testEvents.find(event => event[1] === 'donation_experiment_view')))[2].variant_id, 'C');
     assert.deepEqual(c.errors, []);
@@ -134,7 +134,7 @@ const goal = () => ({ ready: true, experiment_active: true, experiment_id: 'supp
       const funded = await scenario({ variant, width: 375, payload: { ...goal(), raised_cents: 7500 } });
       await funded.page.waitForFunction(() => !!document.querySelector('.support-goal'));
       assert.equal(await funded.page.locator('.support-goal__progress').getAttribute('value'), variant === 'B' ? '5000' : '7500');
-      assert((await funded.page.locator('.support-goal__totals').textContent()).startsWith(variant === 'B' ? '$75 of $50' : '$75 of $100'));
+      assert((await funded.page.locator('.support-goal__totals').textContent()).endsWith(variant === 'B' ? '$75 of $50' : '$75 of $100'));
       assert.equal(await funded.page.locator('#supportBar').evaluate(el => el.scrollWidth > el.clientWidth + 1), false);
       await funded.context.close();
     }
@@ -156,6 +156,16 @@ const goal = () => ({ ready: true, experiment_active: true, experiment_id: 'supp
       assert.deepEqual(targetOnly.errors, []);
       await targetOnly.context.close();
     }
+    // The Worker alone decides how long a round runs (round 2 is 84 days). The page must keep
+    // showing the scheduled appeal for as long as the Worker says the round is active.
+    const late = await scenario({ variant: 'B',
+      payload: { ...goal(), launch_at: new Date(Date.now() - 60 * 86400000).toISOString() } });
+    await late.page.waitForLoadState('networkidle');
+    assert.equal(await late.page.locator('#supportBar').getAttribute('data-donation-variant'), 'B',
+      'appeal B must still show on day 60 of an active round');
+    assert.equal(await late.page.locator('.support-goal').count(), 1);
+    assert.deepEqual(late.errors, []);
+    await late.context.close();
     for (const width of [320, 375, 768]) {
       const mobile = await scenario({ width });
       await mobile.page.waitForFunction(() => !!document.querySelector('.support-goal'));
@@ -168,7 +178,7 @@ const goal = () => ({ ready: true, experiment_active: true, experiment_id: 'supp
     for (const payload of [{ ready: false }, { ...goal(), experiment_active: false },
       { ...goal(), rollout_variant: 'D' }, { ...goal(), rollout_variant: '' },
       { ...goal(), rollout_variant: 'B', as_of: '2020-01-01T00:00:00Z' },
-      { ...goal(), launch_at: new Date(Date.now() - 42 * 86400000).toISOString() },
+      { ...goal(), launch_at: new Date(Date.now() + 86400000).toISOString() },
       { ...goal(), as_of: '2020-01-01T00:00:00Z' }, { ...goal(), month_label: 'January 2020' },
       { ...goal(), raised_cents: -1 }, { ...goal(), goals_cents: { B: 0, C: 10000 } },
       { ...goal(), totals_verified: false }, { ...goal(), totals_verified: 'yes' },
