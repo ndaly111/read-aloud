@@ -42,3 +42,16 @@ No balance cap (Nick declined a cap; monitor instead).
 Azure standard neural ~$15-16 per 1M chars (~$0.86 per listening hour). Lemon Squeezy ~5% + $0.50 per sale.
 Margins: 40% / 33% / 30% / 28% / 25% from smallest to largest pack.
 Sonia alone did ~181M chars (~3,350 hours) in the 30 days before Microsoft pulled her.
+
+## Customer-experience additions (12/18)
+- Free sample clip per premium voice: pre-generate ~20s once, host as static audio (pennies, no free tier needed).
+- Speed: hours are measured at normal speed; at 1.5x they last ~40 min. Say "about X hours at normal speed (~9,000 words/hour)".
+- Before Start: show "this text uses about N minutes"; warn at 10 minutes left, before a chapter cuts off.
+- Never charge for failed audio; if Azure fails, fall back to a free voice with a notice.
+- Downloads/exports with a premium voice use hours once; re-downloading the same text is free (cache).
+- "Forget this code on this device" button for shared/library computers.
+- Receipts with tax details (students/accommodation reimbursement); PayPal at checkout (many students lack cards).
+- Codes work for anyone, so parents/teachers can buy for someone else (checkout email != reader).
+- 14-day refund of unused hours, stated plainly.
+- Premium voices get a small "premium" tag in the menu; free voices stay first-class.
+- Launch: swap the poll banner for "Sonia is back" + Latest-updates entry.
