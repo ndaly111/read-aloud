@@ -7,11 +7,13 @@ Standard neural only — no HD voices, and never a voice that is free on the sit
 An hour is an hour on any of them (billed internally per character, ~54,000 chars per hour).
 
 ## Packs (tax added at checkout; seller of record handles VAT/sales tax)
-- $2.50 = 1 hour
-- $5 = 3 hours
-- $10 = 7 hours
-- $20 = 15 hours
-- $50 = 40 hours
+SOLD IN CHARACTERS (Nick 12/18), hours shown only as a 1x-speed estimate:
+- $2.50 = 55,000 characters (about 1 hour at 1x speed)
+- $5 = 165,000 characters (about 3 hours at 1x)
+- $10 = 385,000 characters (about 7 hours at 1x)
+- $20 = 825,000 characters (about 15 hours at 1x)
+- $50 = 2,200,000 characters (about 40 hours at 1x)
+Balance shows characters left + "about X hours at 1x — about Y at your current speed".
 No balance cap (Nick declined a cap; monitor instead).
 
 ## Rules
@@ -55,3 +57,8 @@ Sonia alone did ~181M chars (~3,350 hours) in the 30 days before Microsoft pulle
 - 14-day refund of unused hours, stated plainly.
 - Premium voices get a small "premium" tag in the menu; free voices stay first-class.
 - Launch: swap the poll banner for "Sonia is back" + Latest-updates entry.
+
+## Positioning (12/18)
+Sell the whole premium library, not just Sonia: "Sonia is back — and she brought friends."
+Catalog = every Azure standard-neural voice NOT free on the site today (build step: diff Azure voice list vs Edge list),
+each with a sample clip; check whether Azure speaking styles (e.g. cheerful) are worth exposing as a perk.
