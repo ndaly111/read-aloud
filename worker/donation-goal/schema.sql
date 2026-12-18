@@ -41,3 +41,16 @@ CREATE TABLE IF NOT EXISTS interest_counts (
   count INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (day, item, event)
 );
+
+-- One vote per network address: salted SHA-256 of the IP (salt in interest_salt), country code.
+CREATE TABLE IF NOT EXISTS interest_votes (
+  item TEXT NOT NULL,
+  voter TEXT NOT NULL,
+  country TEXT NOT NULL,
+  ts INTEGER NOT NULL,
+  PRIMARY KEY (item, voter)
+);
+CREATE TABLE IF NOT EXISTS interest_salt (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  salt TEXT NOT NULL
+);

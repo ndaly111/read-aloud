@@ -159,7 +159,59 @@ async function recordInterest(request, env) {
       'count INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (day, item, event))').run();
     await increment();
   }
+  if (body.event === 'click') await recordVoter(request, env, body.item);
   return new Response(null, { status: 204, headers });
+}
+// One vote per network address: the address is stored only as a salted SHA-256 hash (salt
+// lives in D1, not the public repo), plus Cloudflare's country code. Never the raw IP.
+async function interestSalt(env) {
+  await env.DB.prepare('CREATE TABLE IF NOT EXISTS interest_salt (' +
+    'id INTEGER PRIMARY KEY CHECK (id = 1), salt TEXT NOT NULL)').run();
+  const fresh = [...crypto.getRandomValues(new Uint8Array(32))]
+    .map(b => b.toString(16).padStart(2, '0')).join('');
+  await env.DB.prepare('INSERT OR IGNORE INTO interest_salt (id, salt) VALUES (1, ?)').bind(fresh).run();
+  const row = await env.DB.prepare('SELECT salt FROM interest_salt WHERE id = 1').first();
+  return row.salt;
+}
+async function recordVoter(request, env, item) {
+  const ip = request.headers.get('CF-Connecting-IP');
+  if (!ip) return;
+  const salt = await interestSalt(env);
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(salt + '|' + ip));
+  const voter = [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, '0')).join('');
+  const country = (request.cf && request.cf.country) || 'XX';
+  const insert = () => env.DB.prepare('INSERT OR IGNORE INTO interest_votes (item, voter, country, ts) ' +
+    'VALUES (?, ?, ?, ?)').bind(item, voter, country, Math.floor(Date.now() / 1000)).run();
+  try { await insert(); }
+  catch (_) {
+    await env.DB.prepare('CREATE TABLE IF NOT EXISTS interest_votes (' +
+      'item TEXT NOT NULL, voter TEXT NOT NULL, country TEXT NOT NULL, ts INTEGER NOT NULL, ' +
+      'PRIMARY KEY (item, voter))').run();
+    await insert();
+  }
+}
+// Public read-out: aggregate totals only (no hashes, no times).
+async function interestSummary(url, env) {
+  const item = url.searchParams.get('item') || 'sonia';
+  if (!INTEREST_ITEMS.has(item)) return json({ error: 'unknown item' }, 400);
+  const out = { item, unique_voters: 0, raw_clicks: 0, views: 0, dismissed: 0, by_country: {}, by_day: {} };
+  try {
+    const counts = await env.DB.prepare('SELECT day, event, count FROM interest_counts WHERE item = ? ORDER BY day')
+      .bind(item).all();
+    for (const r of counts.results) {
+      if (r.event === 'click') out.raw_clicks += r.count;
+      if (r.event === 'view') out.views += r.count;
+      if (r.event === 'dismiss') out.dismissed += r.count;
+      out.by_day[r.day] = out.by_day[r.day] || {};
+      out.by_day[r.day][r.event] = r.count;
+    }
+  } catch (_) {}
+  try {
+    const votes = await env.DB.prepare('SELECT country, COUNT(*) AS n FROM interest_votes WHERE item = ? ' +
+      'GROUP BY country ORDER BY n DESC').bind(item).all();
+    for (const r of votes.results) { out.by_country[r.country] = r.n; out.unique_voters += r.n; }
+  } catch (_) {}
+  return json(out, 200, { 'cache-control': 'no-store' });
 }
 async function processWebhook(request, env) {
   if (!env.DB || !env.BMC_WEBHOOK_SECRET) return new Response('Not configured', { status: 503 });
@@ -244,6 +296,9 @@ export default {
       // A counter failure must never affect the page or the reading tool.
       try { return await recordEvent(request, env); }
       catch (_) { return new Response(null, { status: 204, headers: publicHeaders(request) }); }
+    }
+    if (url.pathname === '/interest/summary' && request.method === 'GET') {
+      return await interestSummary(url, env);
     }
     if (url.pathname === '/interest') {
       if (request.method === 'OPTIONS') return new Response(null, {
