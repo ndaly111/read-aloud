@@ -132,6 +132,35 @@ async function recordEvent(request, env) {
   }
   return new Response(null, { status: 204, headers });
 }
+// Sonia paywall interest banner (12/18): aggregate per UTC day/item/event counts only, no
+// identifiers. Separate from the donation experiment tables. Must match interest_counts in schema.sql.
+const INTEREST_ITEMS = new Set(['sonia']);
+const INTEREST_EVENTS = new Set(['view', 'click', 'dismiss']);
+async function recordInterest(request, env) {
+  const headers = publicHeaders(request);
+  if (!headers['access-control-allow-origin']) return new Response('Forbidden', { status: 403 });
+  if (!env.DB) return new Response('Not configured', { status: 503 });
+  if (Number(request.headers.get('content-length')) > 256) return new Response('Too large', { status: 413 });
+  let body;
+  try { body = await request.json(); }
+  catch (_) { return new Response('Invalid JSON', { status: 400, headers }); }
+  if (!body || !INTEREST_ITEMS.has(body.item) || !INTEREST_EVENTS.has(body.event)) {
+    return new Response('Invalid event', { status: 400, headers });
+  }
+  const day = new Date().toISOString().slice(0, 10);
+  const increment = () => env.DB.prepare(
+    'INSERT INTO interest_counts (day, item, event, count) VALUES (?, ?, ?, 1) ' +
+    'ON CONFLICT(day, item, event) DO UPDATE SET count = interest_counts.count + 1'
+  ).bind(day, body.item, body.event).run();
+  try { await increment(); }
+  catch (_) {
+    await env.DB.prepare('CREATE TABLE IF NOT EXISTS interest_counts (' +
+      'day TEXT NOT NULL, item TEXT NOT NULL, event TEXT NOT NULL, ' +
+      'count INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (day, item, event))').run();
+    await increment();
+  }
+  return new Response(null, { status: 204, headers });
+}
 async function processWebhook(request, env) {
   if (!env.DB || !env.BMC_WEBHOOK_SECRET) return new Response('Not configured', { status: 503 });
   if (Number(request.headers.get('content-length')) > 64000) return new Response('Too large', { status: 413 });
@@ -214,6 +243,16 @@ export default {
       if (request.method !== 'POST') return new Response('Method not allowed', { status: 405 });
       // A counter failure must never affect the page or the reading tool.
       try { return await recordEvent(request, env); }
+      catch (_) { return new Response(null, { status: 204, headers: publicHeaders(request) }); }
+    }
+    if (url.pathname === '/interest') {
+      if (request.method === 'OPTIONS') return new Response(null, {
+        status: 204,
+        headers: { ...publicHeaders(request), 'access-control-allow-methods': 'POST, OPTIONS',
+          'access-control-allow-headers': 'content-type' }
+      });
+      if (request.method !== 'POST') return new Response('Method not allowed', { status: 405 });
+      try { return await recordInterest(request, env); }
       catch (_) { return new Response(null, { status: 204, headers: publicHeaders(request) }); }
     }
     if (url.pathname === '/webhook' && request.method === 'POST') {

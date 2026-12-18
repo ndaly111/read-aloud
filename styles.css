@@ -2086,3 +2086,45 @@ body.focus-mode .controls { flex: none; }
 /* On guide pages the strip sits below the article, inside <main>. */
 .picks-strip--guide { margin: 40px 0 8px; }
 .picks-strip--guide p.picks-disclosure { max-width: none; }
+
+/* —— Sonia paywall note (12/18) —— */
+.note-banner {
+  position: relative;
+  margin: 0 0 0.9rem;
+  padding: 0.8rem 2.2rem 0.85rem 1rem;
+  background: var(--paper-bright);
+  border: 1px solid var(--rule);
+  border-left: 4px solid var(--vermilion);
+  font-size: 0.92rem;
+  line-height: 1.45;
+  color: var(--ink-soft);
+}
+.note-banner[hidden] { display: none; }
+.note-banner p { margin: 0 0 0.45rem; max-width: none; }
+.note-kicker {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--vermilion-dark);
+}
+.note-sign { font-family: var(--font-display); font-style: italic; color: var(--ink); }
+.note-btn {
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  padding: 0.35rem 0.8rem;
+  background: var(--vermilion);
+  color: var(--paper-bright);
+  border: 1px solid var(--vermilion-dark);
+  box-shadow: 2px 2px 0 0 var(--vermilion-dark);
+  cursor: pointer;
+}
+.note-btn:hover { background: var(--vermilion-dark); }
+.note-btn[hidden], .note-thanks[hidden] { display: none; }
+.note-thanks { font-family: var(--font-mono); font-size: 0.8rem; color: var(--vermilion-dark); }
+.note-close {
+  position: absolute; top: 0.3rem; right: 0.45rem;
+  background: none; border: 0; font-size: 1.25rem; line-height: 1;
+  color: var(--ink-faded); cursor: pointer; padding: 0.2rem;
+}
+.note-close:hover { color: var(--vermilion); }
