@@ -191,7 +191,7 @@ async function recordVoter(request, env, item) {
   }
 }
 // Public read-out: aggregate totals only (no hashes, no times).
-async function interestSummary(url, env) {
+async function interestSummary(url, env, request) {
   const item = url.searchParams.get('item') || 'sonia';
   if (!INTEREST_ITEMS.has(item)) return json({ error: 'unknown item' }, 400);
   const out = { item, unique_voters: 0, raw_clicks: 0, views: 0, dismissed: 0, by_country: {}, by_day: {} };
@@ -211,7 +211,48 @@ async function interestSummary(url, env) {
       'GROUP BY country ORDER BY n DESC').bind(item).all();
     for (const r of votes.results) { out.by_country[r.country] = r.n; out.unique_voters += r.n; }
   } catch (_) {}
-  return json(out, 200, { 'cache-control': 'no-store' });
+  const wantsHtml = (url.searchParams.get('format') !== 'json') &&
+    (request.headers.get('accept') || '').includes('text/html');
+  if (!wantsHtml) return json(out, 200, { 'cache-control': 'no-store' });
+  return new Response(summaryPage(out), {
+    headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }
+  });
+}
+function summaryPage(o) {
+  const esc = v => String(v).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  let names = null;
+  try { names = new Intl.DisplayNames(['en'], { type: 'region' }); } catch (_) {}
+  const country = code => { try { return (names && names.of(code)) || code; } catch (_) { return code; } };
+  const pct = o.views ? Math.round(1000 * o.unique_voters / o.views) / 10 : 0;
+  const countries = Object.entries(o.by_country)
+    .map(([c, n]) => `<li><span>${esc(country(c))}</span><b>${n}</b></li>`).join('') || '<li><span>No votes yet</span></li>';
+  const days = Object.entries(o.by_day).reverse().map(([d, e]) =>
+    `<li><span>${esc(d)}</span><b>${e.click || 0} votes &middot; ${e.view || 0} views</b></li>`).join('');
+  const shared = o.raw_clicks > o.unique_voters
+    ? `<p class="small">${o.raw_clicks - o.unique_voters} extra clicks came from addresses that had already voted and were not counted.</p>` : '';
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="refresh" content="60">
+<title>Sonia poll</title><style>
+body{margin:0;background:#f3ecdd;color:#1a1c22;font:17px/1.45 Georgia,serif;padding:24px 18px}
+main{max-width:520px;margin:0 auto}h1{font-style:italic;font-weight:400;font-size:30px;margin:0 0 4px}
+.k{font:12px ui-monospace,monospace;letter-spacing:.1em;text-transform:uppercase;color:#9d2613}
+.big{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:20px 0}
+.card{background:#faf4e6;border:1px solid #b8aa8a;padding:14px}.card.hot{border-left:4px solid #c8341e}
+.card b{display:block;font-size:40px;line-height:1.1}.card span{font:12px ui-monospace,monospace;color:#6f6857;text-transform:uppercase;letter-spacing:.06em}
+ul{list-style:none;padding:0;margin:8px 0 22px;background:#faf4e6;border:1px solid #b8aa8a}
+li{display:flex;justify-content:space-between;padding:9px 14px;border-top:1px solid #ddd0b1}li:first-child{border-top:0}
+.small{font-size:14px;color:#6f6857}</style></head><body><main>
+<p class="k">Read-Aloud poll</p><h1>Who wants Sonia back?</h1>
+<p class="small">Updates every minute. Each network address counts once.</p>
+<div class="big">
+<div class="card hot"><b>${o.unique_voters}</b><span>Votes for Sonia</span></div>
+<div class="card"><b>${pct}%</b><span>Of viewers voted</span></div>
+<div class="card"><b>${o.views}</b><span>Saw the note</span></div>
+<div class="card"><b>${o.dismissed}</b><span>Hid it, no vote</span></div>
+</div>${shared}
+<p class="k">Votes by country</p><ul>${countries}</ul>
+<p class="k">By day</p><ul>${days || '<li><span>Nothing yet</span></li>'}</ul>
+</main></body></html>`;
 }
 async function processWebhook(request, env) {
   if (!env.DB || !env.BMC_WEBHOOK_SECRET) return new Response('Not configured', { status: 503 });
@@ -298,7 +339,7 @@ export default {
       catch (_) { return new Response(null, { status: 204, headers: publicHeaders(request) }); }
     }
     if (url.pathname === '/interest/summary' && request.method === 'GET') {
-      return await interestSummary(url, env);
+      return await interestSummary(url, env, request);
     }
     if (url.pathname === '/interest') {
       if (request.method === 'OPTIONS') return new Response(null, {
