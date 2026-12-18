@@ -9,7 +9,7 @@
 <meta name="description" content="Free text-to-speech tool with premium neural voices. Paste text, pick a voice and speed, and listen instantly. Browser voices work offline; premium voices offer natural sound.">
 
 <!-- ——— Retro CSS ——— -->
-  <link rel="stylesheet" href="/styles.css?v=20261218a">
+  <link rel="stylesheet" href="/styles.css?v=20261218b">
   <script src="/nav-menu.js?v=20261016a" defer></script>
   <link rel="stylesheet" href="/donation-experiment.css?v=20261008a">
   <script src="/cookie-consent.js?v=20261007b" defer></script>
@@ -51,21 +51,22 @@
         Paste any text — an email you're proofing, a chapter you'd rather hear, lecture notes, a long thread — and let it read itself back. Browser voices stay on your device and work offline. The Edge voices sound like a real person reading to you — and all of it is free, no sign‑up, no account.
       </p>
 
+      <aside class="note-banner" id="soniaNote" aria-label="A note about the Sonia voice" hidden>
+        <button type="button" class="note-close" id="soniaClose" aria-label="Hide this note">&times;</button>
+        <p class="note-kicker">A note about Sonia</p>
+        <p>A lot of you asked about Sonia. Unfortunately, Microsoft has discontinued free access to Sonia and put it behind a paywall.</p>
+        <p>I've gotten a lot of feedback about Sonia. If you're interested in getting Sonia added back, please click the button below. I would have to charge a small fee for it, unfortunately, but the rest of the voices and the site will stay totally free, as always!</p>
+        <p class="note-sign">&mdash;Nick</p>
+        <button type="button" class="note-btn" id="soniaBtn">I'd like Sonia back</button>
+        <span class="note-thanks" id="soniaThanks" aria-live="polite" hidden>Thanks, your vote is counted.</span>
+      </aside>
+
     </div>
 
     <div class="masthead-tool">
       <section class="panel panel--instrument" aria-label="Read-aloud tool">
         <div class="tool-grid">
           <div class="tool-input">
-            <aside class="note-banner" id="soniaNote" aria-label="A note about the Sonia voice" hidden>
-              <button type="button" class="note-close" id="soniaClose" aria-label="Hide this note">&times;</button>
-              <p class="note-kicker">A note about Sonia</p>
-              <p>A lot of you asked about Sonia. Unfortunately, Microsoft has discontinued free access to Sonia and put it behind a paywall.</p>
-              <p>I've gotten a lot of feedback about Sonia. If you're interested in getting Sonia added back, please click the button below. I would have to charge a small fee for it, unfortunately, but the rest of the voices and the site will stay totally free, as always!</p>
-              <p class="note-sign">&mdash;Nick</p>
-              <button type="button" class="note-btn" id="soniaBtn">I'd like Sonia back</button>
-              <span class="note-thanks" id="soniaThanks" aria-live="polite" hidden>Thanks, your vote is counted.</span>
-            </aside>
             <div class="file-row">
               <input type="file" id="fileInput" accept=".txt,.md,.pdf,.docx,text/plain,text/markdown,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" hidden>
               <button type="button" id="fileBtn" class="link-btn">Upload a file</button>

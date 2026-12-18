@@ -2090,7 +2090,8 @@ body.focus-mode .controls { flex: none; }
 /* —— Sonia paywall note (12/18) —— */
 .note-banner {
   position: relative;
-  margin: 0 0 0.9rem;
+  margin: 0;
+  max-width: 72ch;
   padding: 0.8rem 2.2rem 0.85rem 1rem;
   background: var(--paper-bright);
   border: 1px solid var(--rule);
@@ -2128,3 +2129,6 @@ body.focus-mode .controls { flex: none; }
   color: var(--ink-faded); cursor: pointer; padding: 0.2rem;
 }
 .note-close:hover { color: var(--vermilion); }
+@media (min-width: 1000px) {
+  .masthead-text .note-banner { grid-column: 2; }
+}
