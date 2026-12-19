@@ -68,3 +68,6 @@ _archive/
 
 # Private dashboard link for the Amazon picks worker (key is a Worker secret)
 worker/amazon-picks/.dash_url
+
+# Local Cloudflare Worker state
+.wrangler/

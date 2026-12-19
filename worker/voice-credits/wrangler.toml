@@ -1,0 +1,42 @@
+name = "read-aloud-voice-credits"
+main = "src/index.mjs"
+compatibility_date = "2026-12-01"
+account_id = "d36f6a50c928a16dc27e0e789a94617f"
+
+# Premium voice credits. NOT DEPLOYED YET. Plan: docs/plans/premium-voices-2026-12.md
+# Tests: node scripts/test_voice_credits.mjs
+# Local run in Stripe test mode: node worker/voice-credits/dev.mjs
+# Secrets (`wrangler secret put`): STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET, TURNSTILE_SECRET (same
+#   widget as the feedback Worker), SERVER_KEY (shared with the voice server), ADMIN_KEY (password
+#   for /admin; any user name).
+# Stripe webhook events: checkout.session.completed, checkout.session.async_payment_succeeded,
+#   charge.refunded, charge.dispute.created.
+# Lost inbox: curl -u nick https://<worker>/admin/move -H "content-type: application/json" \
+#   -d '{"order":"RA-XXXXXX","email":"new@example.com"}'
+# Kill switch: PREMIUM_ENABLED = "false" and redeploy; stops sales and all paid reading at once.
+[vars]
+PREMIUM_ENABLED = "true"
+SITE_ORIGIN = "https://read-aloud.com"
+FROM_ADDRESS = "credits@read-aloud.com"
+REPLY_TO = "admin@read-aloud.com"
+
+# Cloudflare Email Service. Mail to readers needs the Workers Paid plan and read-aloud.com set up as
+# a sending domain; without those only verified addresses receive anything.
+[[send_email]]
+name = "MAIL"
+
+[[ratelimits]]
+name = "RL_BROWSE"
+namespace_id = "1101"
+simple = { limit = 30, period = 60 }
+
+[[ratelimits]]
+name = "RL_FORGOT"
+namespace_id = "1102"
+simple = { limit = 3, period = 60 }
+
+# The donation-goal Worker's database; this Worker only touches its voice_* tables.
+[[d1_databases]]
+binding = "DB"
+database_name = "read-aloud-donations"
+database_id = "730bedf9-04b2-499c-a792-f80a965ec6d4"

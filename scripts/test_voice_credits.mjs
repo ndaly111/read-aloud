@@ -1,0 +1,336 @@
+// Voice credits Worker against real SQLite and signed Stripe-shaped events. No network.
+//   node scripts/test_voice_credits.mjs
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import test from 'node:test';
+import { createHmac } from 'node:crypto';
+import { DatabaseSync } from 'node:sqlite';
+import worker from '../worker/voice-credits/src/index.mjs';
+import { PACKS } from '../worker/voice-credits/src/packs.mjs';
+
+const read = path => fs.readFileSync(new URL('../' + path, import.meta.url), 'utf8');
+const ORIGIN = 'https://read-aloud.com';
+const DAY = 86400;
+const nowS = () => Math.floor(Date.now() / 1000);
+
+function setup(overrides = {}) {
+  const db = new DatabaseSync(':memory:');
+  db.exec(read('worker/voice-credits/schema.sql'));
+  const statement = (sql, args = []) => ({
+    bind: (...a) => statement(sql, a),
+    first: async () => db.prepare(sql).get(...args) ?? null,
+    all: async () => ({ results: db.prepare(sql).all(...args) }),
+    run: async () => ({ meta: db.prepare(sql).run(...args) }),
+    exec: () => ({ results: db.prepare(sql).all(...args) }),
+  });
+  const DB = { prepare: sql => statement(sql), async batch(list) {
+    db.exec('BEGIN');
+    try { const out = list.map(s => s.exec()); db.exec('COMMIT'); return out; }
+    catch (e) { db.exec('ROLLBACK'); throw e; }
+  } };
+  const mail = [];
+  const env = { DB, MAIL: { send: async m => { mail.push(m); } }, SITE_ORIGIN: ORIGIN, PREMIUM_ENABLED: 'true',
+    FROM_ADDRESS: 'credits@read-aloud.com', REPLY_TO: 'admin@read-aloud.com',
+    STRIPE_SECRET_KEY: 'sk_test_x', STRIPE_WEBHOOK_SECRET: 'whsec_x', TURNSTILE_SECRET: 't',
+    SERVER_KEY: 'server-key', ADMIN_KEY: 'admin-key', ...overrides };
+  const waits = [];
+  const call = async (path, { method = 'POST', body, headers = {} } = {}) => {
+    const r = await worker.fetch(new Request('https://w.test' + path, { method,
+      headers: { Origin: ORIGIN, 'CF-Connecting-IP': '192.0.2.1', 'content-type': 'application/json', ...headers },
+      body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body) }),
+    env, { waitUntil: p => waits.push(p) });
+    await Promise.all(waits.splice(0));
+    const text = await r.text();
+    let data = null;
+    try { data = JSON.parse(text); } catch (_) {}
+    return { status: r.status, data, text, headers: r.headers };
+  };
+  const webhook = (event, { secret = env.STRIPE_WEBHOOK_SECRET, at = nowS() } = {}) => {
+    const body = JSON.stringify(event);
+    const sig = createHmac('sha256', secret).update(`${at}.${body}`).digest('hex');
+    return call('/webhook', { body, headers: { 'stripe-signature': `t=${at},v1=${'0'.repeat(64)},v1=${sig}` } });
+  };
+  const bought = (id, { pack = '55k', email = 'Reader@Example.com', codeId = '', paid = 'paid', live = false,
+    type = 'checkout.session.completed' } = {}) => ({ type, livemode: live, data: { object: {
+    id: 'cs_test_' + id, object: 'checkout.session', livemode: live, payment_status: paid, payment_intent: 'pi_' + id,
+    amount_subtotal: PACKS[pack].cents, amount_total: PACKS[pack].cents + 20, currency: 'usd',
+    customer_details: { email }, metadata: { kind: 'voice_credits', chars: String(PACKS[pack].chars), code_id: String(codeId) } } } });
+  const refund = id => ({ type: 'charge.refunded', livemode: false, data: { object: { payment_intent: 'pi_' + id } } });
+  const server = (path, body, key = 'server-key') => call(path, { body, headers: { authorization: 'Bearer ' + key } });
+  const spend = (code, chars, ref) => server('/spend', { code, chars, ref: ref.padEnd(16, '0') });
+  const release = (code, ref, token) => server('/release', { code, ref: ref.padEnd(16, '0'), token });
+  const dispute = id => ({ type: 'charge.dispute.created', livemode: false, data: { object: { payment_intent: 'pi_' + id } } });
+  const codeOf = async id => (await call('/order?session_id=cs_test_' + id, { method: 'GET' })).data.code;
+  const balance = async code => (await call('/balance', { body: { code } })).data;
+  return { db, env, mail, call, webhook, bought, refund, dispute, server, spend, release, codeOf, balance };
+}
+// Replaces global fetch for one test; returns the calls made.
+function stubFetch(t, reply) {
+  const calls = [], real = globalThis.fetch;
+  globalThis.fetch = async (url, init = {}) => { calls.push({ url: String(url), init }); return Response.json(reply(String(url), init)); };
+  t.after(() => { globalThis.fetch = real; });
+  return calls;
+}
+
+test('a purchase makes one code and one batch, however often Stripe repeats it', async () => {
+  const s = setup();
+  assert.equal((await s.webhook(s.bought('a'))).status, 200);
+  assert.equal((await s.webhook(s.bought('a'))).status, 200);
+  assert.equal((await s.webhook(s.bought('a', { type: 'checkout.session.async_payment_succeeded' }))).status, 200);
+  assert.equal(s.db.prepare('SELECT COUNT(*) n FROM voice_codes').get().n, 1);
+  assert.equal(s.db.prepare('SELECT COUNT(*) n FROM voice_batches').get().n, 1);
+  assert.equal(s.mail.length, 1);
+  assert.equal(s.mail[0].to, 'reader@example.com');
+  const code = await s.codeOf('a');
+  assert.match(code, /^[0-9A-HJKMNP-TV-Z]{4}(-[0-9A-HJKMNP-TV-Z]{4}){3}$/);
+  assert.ok(s.mail[0].text.includes(code));
+  const b = await s.balance(code.toLowerCase().replaceAll('-', ' '));
+  assert.equal(b.chars, 55000);
+  assert.ok(Math.abs(b.next_expiry - nowS() - 365.5 * DAY) < DAY);
+});
+
+test('bad signatures, old signatures and unpaid or unrelated sessions create nothing', async () => {
+  const s = setup();
+  assert.equal((await s.webhook(s.bought('a'), { secret: 'wrong' })).status, 400);
+  assert.equal((await s.webhook(s.bought('a'), { at: nowS() - 900 })).status, 400);
+  assert.equal((await s.call('/webhook', { body: s.bought('a') })).status, 400);
+  assert.equal((await s.webhook(s.bought('a', { paid: 'unpaid' }))).status, 200);
+  const other = s.bought('b'); other.data.object.metadata = {};
+  assert.equal((await s.webhook(other)).status, 200);
+  assert.equal((await s.webhook(s.bought('c', { live: true }))).status, 400);
+  assert.equal(s.db.prepare('SELECT COUNT(*) n FROM voice_batches').get().n, 0);
+  assert.equal((await setup({ STRIPE_WEBHOOK_SECRET: '' }).webhook(s.bought('a'), { secret: 'x' })).status, 503);
+});
+
+test('a delayed payment is credited when it clears', async () => {
+  const s = setup();
+  await s.webhook(s.bought('a', { paid: 'unpaid' }));
+  assert.deepEqual((await s.call('/order?session_id=cs_test_a', { method: 'GET' })).data, { ready: false });
+  await s.webhook(s.bought('a', { type: 'checkout.session.async_payment_succeeded' }));
+  assert.ok(await s.codeOf('a'));
+});
+
+test('a failed email makes Stripe retry, without a second batch', async () => {
+  const s = setup();
+  const send = s.env.MAIL.send;
+  s.env.MAIL.send = async () => { throw new Error('mail down'); };
+  assert.equal((await s.webhook(s.bought('a'))).status, 500);
+  s.env.MAIL.send = send;
+  assert.equal((await s.webhook(s.bought('a'))).status, 200);
+  assert.equal(s.mail.length, 1);
+  assert.equal(s.db.prepare('SELECT COUNT(*) n FROM voice_batches').get().n, 1);
+});
+
+test('top-ups share the code; oldest batch is spent first; a reading is charged once', async () => {
+  const s = setup();
+  await s.webhook(s.bought('a'));
+  s.db.exec(`UPDATE voice_batches SET created_at = created_at - ${30 * DAY}, expires_at = expires_at - ${30 * DAY}`);
+  const id = s.db.prepare('SELECT id FROM voice_codes').get().id;
+  const code = await (async () => s.db.prepare('SELECT code FROM voice_codes').get().code)();
+  await s.webhook(s.bought('b', { pack: '165k', codeId: id }));
+  assert.equal(s.db.prepare('SELECT COUNT(*) n FROM voice_codes').get().n, 1);
+  assert.equal((await s.balance(code)).chars, 220000);
+  const left = k => s.db.prepare('SELECT remaining FROM voice_batches WHERE session_id = ?').get('cs_test_' + k).remaining;
+
+  const one = (await s.spend(code, 50000, 'one')).data;
+  assert.deepEqual([one.ok, one.charged, one.remaining], [true, true, 170000]);
+  assert.deepEqual([left('a'), left('b')], [5000, 165000]);
+  assert.deepEqual((await s.spend(code, 50000, 'one')).data, { ok: true, charged: false, remaining: 170000 });   // re-read
+  const two = (await s.spend(code, 20000, 'two')).data;   // spans both batches
+  assert.equal(two.remaining, 150000);
+  assert.deepEqual([left('a'), left('b')], [0, 150000]);
+  const big = (await s.spend(code, 100000, 'big')).data;
+  const poor = await s.spend(code, 50001, 'three');
+  assert.equal(poor.status, 402);
+  assert.deepEqual(poor.data, { ok: false, error: 'not_enough', remaining: 50000 });
+  await s.release(code, 'big', big.token);
+  assert.equal((await s.release(code, 'two')).status, 400);              // a free re-read has no token,
+  await s.release(code, 'two', one.token);                               // so it cannot undo the charge
+  assert.deepEqual([left('a'), left('b')], [0, 150000]);
+  assert.equal((await s.release(code, 'two', two.token)).status, 200);   // Azure failed: give it back
+  assert.equal((await s.release(code, 'two', two.token)).status, 200);   // twice changes nothing
+  assert.deepEqual([left('a'), left('b')], [5000, 165000]);
+});
+
+test('spending needs the server key, a known code, sane input and the kill switch off', async () => {
+  const s = setup();
+  await s.webhook(s.bought('a'));
+  const code = await s.codeOf('a'), ref = 'r'.repeat(16);
+  assert.equal((await s.server('/spend', { code, chars: 1, ref }, 'nope')).status, 401);
+  assert.equal((await s.call('/spend', { body: { code, chars: 1, ref } })).status, 401);
+  assert.equal((await s.server('/release', { code, ref }, 'nope')).status, 401);
+  assert.equal((await s.server('/spend', { code: '0000-0000-0000-0000', chars: 1, ref })).status, 404);
+  for (const chars of [0, -5, 1.5, '5', null, 1e9]) assert.equal((await s.server('/spend', { code, chars, ref })).status, 400);
+  assert.equal((await s.server('/spend', { code, chars: 5, ref: 'short' })).status, 400);
+  assert.equal((await s.server('/spend', 'null')).status, 400);
+  s.env.PREMIUM_ENABLED = 'false';
+  assert.equal((await s.spend(code, 5, 'x')).status, 503);
+  assert.equal((await s.call('/checkout', { body: { pack: '55k' } })).status, 503);
+  assert.equal((await s.balance(code)).chars, 55000);
+  s.env.PREMIUM_ENABLED = 'true'; s.env.SERVER_KEY = '';
+  assert.equal((await s.server('/spend', { code, chars: 1, ref }, '')).status, 401);
+});
+
+test('refunds remove what is left, in either order of arrival', async () => {
+  const s = setup();
+  await s.webhook(s.bought('a'));
+  const code = await s.codeOf('a');
+  const x = (await s.spend(code, 1000, 'x')).data;
+  assert.equal((await s.webhook(s.refund('a'))).status, 200);
+  assert.equal((await s.balance(code)).chars, 0);
+  assert.equal((await s.spend(code, 10, 'y')).status, 402);
+  assert.equal((await s.spend(code, 1000, 'x')).status, 402, 'a refunded reading is no longer paid for');
+  await s.release(code, 'x', x.token);
+  assert.equal((await s.balance(code)).chars, 0);
+  await s.webhook(s.refund('b'));
+  await s.webhook(s.bought('b'));
+  assert.equal((await s.balance(await s.codeOf('b'))).chars, 0);
+});
+
+test('a chargeback removes the credits like a refund', async () => {
+  const s = setup();
+  await s.webhook(s.bought('a'));
+  assert.equal((await s.webhook(s.dispute('a'))).status, 200);
+  assert.equal((await s.balance(await s.codeOf('a'))).chars, 0);
+});
+
+test('emails show the price in the currency the reader paid', async () => {
+  const s = setup();
+  for (const [id, amount, currency, shown] of [['a', 234, 'eur', '€2.34'], ['b', 390, 'jpy', '¥390']]) {
+    const event = s.bought(id);
+    event.data.object.presentment_details = { presentment_amount: amount, presentment_currency: currency };
+    await s.webhook(event);
+    assert.ok(s.mail.at(-1).text.includes('Paid: ' + shown), shown);
+  }
+});
+
+test('expired credits and test-mode credits cannot be spent', async () => {
+  const s = setup();
+  await s.webhook(s.bought('a'));
+  const code = await s.codeOf('a');
+  await s.spend(code, 10, 'x');
+  s.env.STRIPE_SECRET_KEY = 'sk_live_x';
+  assert.equal((await s.balance(code)).chars, 0);
+  assert.equal((await s.spend(code, 10, 'x')).status, 402, 'paid for in test mode only');
+  s.env.STRIPE_SECRET_KEY = 'sk_test_x';
+  s.db.exec(`UPDATE voice_batches SET expires_at = ${nowS() - 1}`);
+  assert.equal((await s.spend(code, 1, 'y')).status, 402);
+});
+
+test('the order page stops showing the code after an hour', async () => {
+  const s = setup();
+  await s.webhook(s.bought('a'));
+  s.db.exec('UPDATE voice_batches SET created_at = created_at - 3700');
+  const r = await s.call('/order?session_id=cs_test_a', { method: 'GET' });
+  assert.equal(r.data.ready, true);
+  assert.equal(r.data.code, null);
+  assert.ok(!r.text.includes(s.db.prepare('SELECT code FROM voice_codes').get().code));
+  assert.equal((await s.call("/order?session_id=x'", { method: 'GET' })).status, 400);
+});
+
+test('checkout uses Managed Payments, the right price and the saved code', async t => {
+  const s = setup();
+  await s.webhook(s.bought('a'));
+  const code = await s.codeOf('a');
+  let amount = 500;
+  const calls = stubFetch(t, url => url.includes('/prices?') ? { data: [{ id: 'price_1', unit_amount: amount }] } : { id: 'cs_test_new', url: 'https://checkout.stripe.com/c/1' });
+  const r = await s.call('/checkout', { body: { pack: '165k', code } });
+  assert.deepEqual(r.data, { url: 'https://checkout.stripe.com/c/1', session: 'cs_test_new' });
+  const form = new URLSearchParams(calls[1].init.body);
+  assert.equal(form.get('managed_payments[enabled]'), 'true');
+  assert.equal(form.get('line_items[0][price]'), 'price_1');
+  assert.equal(form.get('metadata[chars]'), '165000');
+  assert.equal(form.get('metadata[code_id]'), '1');
+  assert.ok(!calls[1].init.body.toString().includes(code), 'the code itself never goes to Stripe');
+  assert.equal(form.get('success_url'), ORIGIN + '/premium-voices.html?session_id={CHECKOUT_SESSION_ID}');
+  assert.equal((await s.call('/checkout', { body: { pack: 'nope' } })).status, 400);
+  assert.equal((await s.call('/checkout', { body: { pack: 'constructor' } })).status, 400);
+  assert.equal((await s.call('/checkout', { body: { pack: '55k', code: 'wrong' } })).status, 404);
+  assert.equal((await s.call('/checkout', { body: { pack: '55k' }, headers: { Origin: 'https://evil.example' } })).status, 403);
+  amount = 499;   // Stripe and packs.mjs disagree: refuse to sell
+  assert.equal((await s.call('/checkout', { body: { pack: '165k' } })).status, 502);
+  s.env.STRIPE_SECRET_KEY = 'sk_live_x'; delete s.env.MAIL;
+  assert.equal((await s.call('/checkout', { body: { pack: '165k' } })).status, 503);
+});
+
+test('forgot-code gives one answer to everyone and lists every order', async t => {
+  const s = setup();
+  let human = true;
+  stubFetch(t, () => ({ success: human }));
+  await s.webhook(s.bought('a'));
+  await s.webhook(s.bought('b', { pack: '165k' }));
+  await s.webhook(s.refund('b'));
+  await s.webhook(s.bought('c', { pack: '385k' }));
+  s.db.exec(`UPDATE voice_batches SET expires_at = ${nowS() - DAY}, created_at = 5 WHERE session_id = 'cs_test_a'`);
+  s.mail.length = 0;
+  const ask = email => s.call('/forgot', { body: { email, turnstile: 'tok' } });
+  const known = await ask(' READER@example.com '), unknown = await ask('nobody@example.com');
+  assert.equal(known.status, 200);
+  assert.equal(known.text, unknown.text);
+  assert.equal(s.mail.length, 1);
+  const text = s.mail[0].text;
+  assert.equal(text.match(/Order RA-/g).length, 3);
+  assert.ok(text.trimStart().length && text.indexOf('Expired on') > text.indexOf('Refunded'), 'newest first');
+  assert.match(text, /You can use: 385,000 characters, about 7 hours at 1x speed/);
+  assert.ok(text.includes(ORIGIN + '/premium-voices.html'));
+  human = false;
+  assert.equal((await ask('reader@example.com')).status, 403);
+  assert.equal((await ask('not-an-email')).status, 400);
+  const keys = [];   // a bot that fails the check must not use up the reader's own limit
+  s.env.RL_FORGOT = { limit: async ({ key }) => { keys.push(key); return { success: true }; } };
+  await ask('reader@example.com');
+  assert.ok(!keys.some(k => k.startsWith('email:')));
+  s.env.RL_FORGOT = { limit: async () => ({ success: false }) };
+  assert.equal((await ask('reader@example.com')).status, 429);
+  assert.equal(s.mail.length, 1);
+});
+
+test('admin can read the summary and move a lost order to a new code', async () => {
+  const s = setup();
+  const auth = { authorization: 'Basic ' + btoa('nick:admin-key') };
+  await s.webhook(s.bought('a', { email: '"<b>x"@example.com' }));
+  const old = await s.codeOf('a');
+  await s.spend(old, 5000, 'x');
+  const denied = await s.call('/admin', { method: 'GET' });
+  assert.equal(denied.status, 401);
+  assert.match(denied.headers.get('www-authenticate'), /^Basic/);
+  const page = await s.call('/admin', { method: 'GET', headers: auth });
+  assert.equal(page.status, 200);
+  assert.ok(page.text.includes('$2.50') && page.text.includes('50,000') && page.text.includes('TEST MODE'));
+  assert.ok(!page.text.includes('<b>x'), 'emails are escaped');
+  const order = s.db.prepare('SELECT order_no FROM voice_batches').get().order_no;
+  const move = (body, headers = auth) => s.call('/admin/move', { body, headers });
+  assert.equal((await move({ order, email: 'new@example.com' }, {})).status, 401);
+  assert.equal((await move({ order, email: 'new@example.com' }, { ...auth, 'content-type': 'text/plain' })).status, 415);
+  assert.equal((await move({ order: 'RA-NOPE', email: 'new@example.com' })).status, 404);
+  s.mail.length = 0;
+  const moved = await move({ order: order.toLowerCase(), email: 'New@example.com' });
+  assert.equal(moved.status, 200);
+  assert.equal((await s.call('/balance', { body: { code: old } })).status, 404);
+  assert.equal((await s.spend(old, 1, 'z')).status, 404);
+  assert.equal(s.mail[0].to, 'new@example.com');
+  assert.ok(!s.mail[0].text.includes('Thank you') && s.mail[0].text.includes('50,000 characters'), 'says what is left');
+  const fresh = s.mail[0].text.match(/[0-9A-Z]{4}(-[0-9A-Z]{4}){3}/)[0];
+  assert.notEqual(fresh, old);
+  assert.equal((await s.balance(fresh)).chars, 50000);
+  assert.deepEqual((await s.spend(fresh, 5000, 'x')).data, { ok: true, charged: false, remaining: 50000 });   // old reading stays paid
+});
+
+test('browser calls are limited to the site', async () => {
+  const s = setup();
+  const pre = await s.call('/balance', { method: 'OPTIONS' });
+  assert.equal(pre.status, 204);
+  assert.equal(pre.headers.get('access-control-allow-origin'), ORIGIN);
+  const evil = await s.call('/balance', { method: 'OPTIONS', headers: { Origin: 'https://evil.example' } });
+  assert.equal(evil.headers.get('access-control-allow-origin'), null);
+  assert.equal((await s.call('/nothing', { method: 'GET' })).status, 404);
+});
+
+test('the buying page lists exactly the packs that are sold', () => {
+  const html = read('premium-voices.html');
+  const shown = [...html.matchAll(/data-pack="([^"]+)" data-cents="(\d+)" data-chars="(\d+)"/g)];
+  assert.deepEqual(Object.fromEntries(shown.map(m => [m[1], { cents: +m[2], chars: +m[3] }])), PACKS);
+  for (const { cents, chars } of Object.values(PACKS)) {
+    assert.ok(html.includes('$' + (cents / 100).toFixed(2)) && html.includes(chars.toLocaleString('en-US')));
+  }
+});

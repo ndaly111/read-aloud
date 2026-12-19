@@ -74,3 +74,28 @@ each with a sample clip; check whether Azure speaking styles (e.g. cheerful) are
 - Webhooks to the Worker: checkout.session.completed (create batch + code + email), charge.refunded (remove batch).
 - Stripe MCP / plugin not usable from the remote session (needs interactive login); build against the REST API.
 - Azure sign-up blocked by Microsoft fraud check 12/19; support ticket filed. Build payments + ledger first, Azure last.
+
+## Built 12/18, test mode only, nothing deployed (branch voice-credits)
+- worker/voice-credits (checkout, webhook, codes, ledger, emails, admin page), premium-voices.html/.js (noindex),
+  scripts/test_voice_credits.mjs. Run locally: `node worker/voice-credits/dev.mjs`.
+- Managed Payments confirmed working on the test account, for every checkout. What it changes against the plan above:
+  - No PayPal. Cards, Apple Pay, Google Pay, Link, Cash App.
+  - Checkout says "Sold through Link"; Stripe emails its own receipt, we email the code.
+  - Stripe can refund buyers itself, up to 60 days after purchase, whatever our 14-day rule says.
+    Any refund, even a partial one, or a chargeback removes what is left of that purchase.
+    Review the refund settings at dashboard.stripe.com/settings/managed-payments before launch.
+  - No custom text at checkout, so there are five products (one per pack) instead of one product with five prices.
+- Voice server contract: POST /spend {code, chars, ref} before calling Azure, POST /release {code, ref, token} if Azure fails,
+  both with `Authorization: Bearer SERVER_KEY`. ref = hash of voice + text; the same ref is charged once. token comes back
+  from /spend only when that call charged (charged: true); without one there is nothing to release. Run one synthesis per
+  ref at a time.
+  402 = not enough credits (fall back to a free voice); 503 = switched off.
+- Before go-live: Stripe account verified and Managed Payments approved; tax code txcd_10103000 (SaaS, personal use)
+  confirmed with Stripe; Cloudflare Workers Paid + read-aloud.com as an email sending domain (needed to email buyers);
+  schema.sql run remotely; live keys and secrets set; setup_stripe.mjs --live; webhook endpoint added in Stripe;
+  privacy and terms pages updated.
+- Still to build once Azure works: voice server spending, voice-menu balance and warnings, samples, free-voice fallback.
+- Test-mode run 12/18 (real Stripe Checkout, card 4242, $5 pack): checkout -> webhook 200 -> code shown and saved,
+  balance 165,000 chars; refund via API -> charge.refunded 200 -> balance 0. Checkout under Managed Payments asks for a
+  full billing address (tax: 6% shown for PA) and offers Link "save my info" (asks a phone unless unticked) - Stripe's
+  form, not ours.

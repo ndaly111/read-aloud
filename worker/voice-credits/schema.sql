@@ -1,0 +1,58 @@
+-- Premium voice credits. Lives in the donation-goal Worker's D1 database; every table is voice_*.
+-- voice_batches.email is the only personal data: kept to send receipts and recover lost codes.
+-- Local:  npx wrangler d1 execute read-aloud-donations --local --file schema.sql
+CREATE TABLE IF NOT EXISTS voice_codes (
+  id INTEGER PRIMARY KEY,
+  code TEXT NOT NULL UNIQUE,
+  origin TEXT NOT NULL UNIQUE,   -- Stripe session that created it, or 'move:<uuid>'
+  created_at INTEGER NOT NULL,
+  disabled_at INTEGER
+);
+
+-- One row per purchase. livemode keeps Stripe test purchases from ever buying real audio.
+CREATE TABLE IF NOT EXISTS voice_batches (
+  session_id TEXT PRIMARY KEY,
+  order_no TEXT NOT NULL UNIQUE,
+  code_id INTEGER NOT NULL REFERENCES voice_codes (id),
+  email TEXT NOT NULL,
+  livemode INTEGER NOT NULL CHECK (livemode IN (0, 1)),
+  payment_intent TEXT,
+  chars INTEGER NOT NULL CHECK (chars > 0),
+  remaining INTEGER NOT NULL CHECK (remaining >= 0),
+  subtotal_cents INTEGER NOT NULL,
+  total_cents INTEGER NOT NULL,
+  currency TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL,
+  refunded_at INTEGER,
+  emailed_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS voice_batches_code ON voice_batches (code_id);
+CREATE INDEX IF NOT EXISTS voice_batches_email ON voice_batches (email);
+CREATE INDEX IF NOT EXISTS voice_batches_payment ON voice_batches (payment_intent);
+
+-- What each reading took from each batch. ref is the voice server's hash of voice + text, so the
+-- same reading is charged once. token names one charge: only its holder can undo it. Deleting a row
+-- gives the characters back.
+CREATE TABLE IF NOT EXISTS voice_spends (
+  code_id INTEGER NOT NULL,
+  ref TEXT NOT NULL,
+  token TEXT NOT NULL,
+  batch_id TEXT NOT NULL REFERENCES voice_batches (session_id),
+  chars INTEGER NOT NULL CHECK (chars > 0),
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (code_id, ref, batch_id)
+);
+CREATE INDEX IF NOT EXISTS voice_spends_time ON voice_spends (created_at);
+CREATE TRIGGER IF NOT EXISTS voice_spend_take AFTER INSERT ON voice_spends BEGIN
+  UPDATE voice_batches SET remaining = remaining - NEW.chars WHERE session_id = NEW.batch_id;
+END;
+CREATE TRIGGER IF NOT EXISTS voice_spend_give AFTER DELETE ON voice_spends BEGIN
+  UPDATE voice_batches SET remaining = remaining + OLD.chars WHERE session_id = OLD.batch_id;
+END;
+
+-- Refunds by payment, so a refund that arrives before its purchase still counts.
+CREATE TABLE IF NOT EXISTS voice_refunds (
+  payment_intent TEXT PRIMARY KEY,
+  refunded_at INTEGER NOT NULL
+);

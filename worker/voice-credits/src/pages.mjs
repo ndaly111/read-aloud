@@ -1,0 +1,86 @@
+// Wording of the two emails and the private summary page.
+import { CHARS_PER_HOUR } from './packs.mjs';
+import { liveFlag, now } from './ledger.mjs';
+
+const num = n => n.toLocaleString('en-US');
+function money(amount, currency = 'usd') {
+  const format = new Intl.NumberFormat('en-US', { style: 'currency', currency });
+  // Stripe amounts are in the smallest unit, and it counts ISK and UGX in hundredths.
+  const digits = ['isk', 'ugx'].includes(currency) ? 2 : format.resolvedOptions().maximumFractionDigits;
+  return format.format(amount / 10 ** digits);
+}
+const date = s => new Date(s * 1000).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' });
+const hours = chars => { const h = Math.round(chars / CHARS_PER_HOUR * 10) / 10; return `about ${h} ${h === 1 ? 'hour' : 'hours'} at 1x speed`; };
+const left = o => (o.refunded_at || o.expires_at <= now() ? 0 : o.remaining);
+const shop = env => env.SITE_ORIGIN + '/premium-voices.html';
+const sign = 'Questions? Just reply to this email.\n\nRead-Aloud.com';
+
+const send = (env, to, subject, text) => env.MAIL.send({
+  to, from: { email: env.FROM_ADDRESS, name: 'Read-Aloud' }, replyTo: env.REPLY_TO, subject, text });
+
+export const sendPurchase = (env, o) => send(env, o.email, 'Your Read-Aloud premium voice code', `Thank you! Your premium voice credits are ready.
+
+Your code: ${o.code}
+
+This order: ${num(o.chars)} characters, ${hours(o.chars)}
+Order number: ${o.order_no}
+Paid: ${money(o.total_cents, o.currency)}
+Use by: ${date(o.expires_at)}
+
+The code is already saved in the browser you bought it with. To use it on another device, enter it at:
+${shop(env)}
+
+Anyone with this code can use your credits, so share it only with people you want to have them.
+
+${sign}`);
+
+export const sendMoved = (env, o) => send(env, o.email, 'Your new Read-Aloud premium voice code', `We moved your premium voice credits to a new code. Your old code no longer works.
+
+Your new code: ${o.code}
+
+Left from order ${o.order_no}: ${num(left(o))} characters, ${hours(left(o))}
+Use by: ${date(o.expires_at)}
+
+To use it, open this page. If your old code is still saved there, choose "Forget this code on this device" first, then enter the new one:
+${shop(env)}
+
+${sign}`);
+
+export const sendOrders = (env, email, orders) => send(env, email, 'Your Read-Aloud premium voice codes', `Here is every premium voice order made with this email, newest first.
+
+${orders.map(o => `Order ${o.order_no}, ${date(o.created_at)}${o.refunded_at ? ' (Refunded)' : ''}
+Code: ${o.code}
+Paid: ${money(o.total_cents, o.currency)}
+Bought: ${num(o.chars)} characters, ${hours(o.chars)}
+Left: ${num(left(o))} characters, ${hours(left(o))}
+${o.expires_at <= now() ? 'Expired on' : 'Use by'}: ${date(o.expires_at)}`).join('\n\n')}
+
+You can use: ${num(orders.reduce((sum, o) => sum + left(o), 0))} characters, ${hours(orders.reduce((sum, o) => sum + left(o), 0))}
+
+Enter a code or buy more:
+${shop(env)}
+
+${sign}`);
+
+const AZURE_USD_PER_MILLION = 16;
+export function adminPage(env, d) {
+  const esc = v => String(v).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const card = (label, value, note = '') => `<div class="card"><span>${label}</span><b>${value}</b><small>${note}</small></div>`;
+  const chars = (label, n) => card(label, num(n), `characters, ${hours(n)}`);
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex"><title>Voice credits</title><style>
+body{margin:0;background:#f3ecdd;color:#1a1c22;font:16px/1.45 Georgia,serif;padding:24px 18px}main{max-width:900px;margin:0 auto}
+h1{font-style:italic;font-weight:400}.test{background:#f4d75e;padding:8px 12px}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px}.card{background:#faf4e6;border:1px solid #b8aa8a;padding:12px}
+.card span,.card small{display:block;color:#6f6857;font-size:13px}.card b{font-size:26px}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;margin-top:22px;background:#faf4e6}td,th{border:1px solid #d6c8a8;padding:7px 9px;text-align:left;font-size:14px}
+</style></head><body><main><h1>Premium voice credits</h1>
+${liveFlag(env) ? '' : '<p class="test">TEST MODE: no real money on this page.</p>'}
+${env.PREMIUM_ENABLED === 'true' ? '' : '<p class="test">Premium voices are switched OFF.</p>'}
+<div class="cards">${card('Sales before tax and fees', money(d.sales_cents), `${d.orders} orders, ${d.refunds} refunded`)}
+${chars('Sold', d.sold)}${chars('Used', d.used)}${chars('Still owed to readers', d.owed)}${chars('Expiring within 30 days', d.expiring)}
+${card('Est. Microsoft bill this month', money(d.month_chars / 1e6 * AZURE_USD_PER_MILLION * 100), `${num(d.month_chars)} characters at $${AZURE_USD_PER_MILLION} per million`)}</div>
+<div class="scroll"><table><tr><th>Order</th><th>Date</th><th>Email</th><th>Price</th><th>Bought</th><th>Left</th><th>Expires</th></tr>
+${d.recent.map(o => `<tr><td>${esc(o.order_no)}</td><td>${date(o.created_at)}</td><td>${esc(o.email)}</td><td>${money(o.subtotal_cents)}</td><td>${num(o.chars)}</td><td>${o.refunded_at ? 'Refunded' : num(left(o))}</td><td>${date(o.expires_at)}</td></tr>`).join('')}
+</table></div></main></body></html>`;
+}
