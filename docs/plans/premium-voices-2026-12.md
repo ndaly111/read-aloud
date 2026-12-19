@@ -62,3 +62,15 @@ Sonia alone did ~181M chars (~3,350 hours) in the 30 days before Microsoft pulle
 Sell the whole premium library, not just Sonia: "Sonia is back — and she brought friends."
 Catalog = every Azure standard-neural voice NOT free on the site today (build step: diff Azure voice list vs Edge list),
 each with a sample clip; check whether Azure speaking styles (e.g. cheerful) are worth exposing as a perk.
+
+## Payments = Stripe (12/18, replaces Lemon Squeezy)
+- Nick created a Stripe account (US, "Read-Aloud.com"). TEST keys live in C:/Users/ndaly/.secrets/stripe_readaloud_test.env
+  (never commit; live keys go into wrangler secrets only).
+- Use Stripe Checkout with **Managed Payments** (Stripe as merchant of record: VAT/GST/sales tax in 80+ countries) -
+  works with Checkout/Payment Links; per-transaction opt-in. Fee ~3.5% on top of standard 2.9% + 30c (confirm on
+  Stripe pricing page). Verify Managed Payments eligibility on the account before go-live; without it, Nick would owe
+  EU/UK VAT registration - do NOT launch on plain Payments.
+- One Product "Premium voice credits", five Prices (the character packs above); metadata chars=<n>.
+- Webhooks to the Worker: checkout.session.completed (create batch + code + email), charge.refunded (remove batch).
+- Stripe MCP / plugin not usable from the remote session (needs interactive login); build against the REST API.
+- Azure sign-up blocked by Microsoft fraud check 12/19; support ticket filed. Build payments + ledger first, Azure last.
