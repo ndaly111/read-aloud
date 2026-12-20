@@ -152,6 +152,21 @@ test('top-ups share the code; oldest batch is spent first; a reading is charged 
   assert.deepEqual([left('a'), left('b')], [5000, 165000]);
 });
 
+test('a re-read is free for a day, then charged again (the server no longer has the audio)', async () => {
+  const s = setup();
+  await s.webhook(s.bought('a', { pack: '165k' }));
+  const code = await s.codeOf('a');
+  assert.equal((await s.spend(code, 1000, 'day')).data.charged, true);
+  s.db.exec('UPDATE voice_spends SET created_at = created_at - 23 * 3600');
+  assert.deepEqual((await s.spend(code, 1000, 'day')).data, { ok: true, charged: false, remaining: 164000 });
+  s.db.exec('UPDATE voice_spends SET created_at = created_at - 3600');
+  const again = (await s.spend(code, 1000, 'day')).data;   // same ref, same batch, second charge
+  assert.deepEqual([again.ok, again.charged, again.remaining], [true, true, 163000]);
+  assert.deepEqual((await s.spend(code, 1000, 'day')).data, { ok: true, charged: false, remaining: 163000 });
+  await s.release(code, 'day', again.token);              // undoing the new charge leaves the old one
+  assert.equal((await s.balance(code)).chars, 164000);
+});
+
 test('spending needs the server key, a known code, sane input and the kill switch off', async () => {
   const s = setup();
   await s.webhook(s.bought('a'));

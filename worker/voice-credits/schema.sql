@@ -32,8 +32,8 @@ CREATE INDEX IF NOT EXISTS voice_batches_email ON voice_batches (email);
 CREATE INDEX IF NOT EXISTS voice_batches_payment ON voice_batches (payment_intent);
 
 -- What each reading took from each batch. ref is the voice server's hash of voice + text, so the
--- same reading is charged once. token names one charge: only its holder can undo it. Deleting a row
--- gives the characters back.
+-- same reading is charged once per REREAD_FREE_SECONDS (ledger.mjs). token names one charge: only its
+-- holder can undo it. Deleting a row gives the characters back.
 CREATE TABLE IF NOT EXISTS voice_spends (
   code_id INTEGER NOT NULL,
   ref TEXT NOT NULL,
@@ -41,8 +41,9 @@ CREATE TABLE IF NOT EXISTS voice_spends (
   batch_id TEXT NOT NULL REFERENCES voice_batches (session_id),
   chars INTEGER NOT NULL CHECK (chars > 0),
   created_at INTEGER NOT NULL,
-  PRIMARY KEY (code_id, ref, batch_id)
+  PRIMARY KEY (token, batch_id)
 );
+CREATE INDEX IF NOT EXISTS voice_spends_ref ON voice_spends (code_id, ref, created_at);
 CREATE INDEX IF NOT EXISTS voice_spends_time ON voice_spends (created_at);
 CREATE TRIGGER IF NOT EXISTS voice_spend_take AFTER INSERT ON voice_spends BEGIN
   UPDATE voice_batches SET remaining = remaining - NEW.chars WHERE session_id = NEW.batch_id;

@@ -33,20 +33,24 @@ export async function balance(env, codeId) {
 }
 
 // Takes chars from the oldest batches in one statement (the insert trigger lowers `remaining`),
-// so parallel requests can never overspend. A ref already paid for costs nothing, unless that
-// payment was refunded or made in the other Stripe mode.
-const PAID = `SELECT 1 AS paid FROM voice_spends s JOIN voice_batches b ON b.session_id = s.batch_id
-  WHERE s.code_id = ?1 AND s.ref = ?4 AND b.livemode = ?2 AND b.refunded_at IS NULL`;
+// so parallel requests can never overspend. A ref this code paid for in the last REREAD_FREE_SECONDS
+// costs nothing, unless that payment was refunded or made in the other Stripe mode. After that the
+// reading is charged again: the voice server only keeps premium audio that long, so a later re-read
+// is a new Azure bill. Keep the server's premium audio cache at least this long.
+export const REREAD_FREE_SECONDS = 24 * 3600;
+const PAID = (ref, since) => `SELECT 1 AS paid FROM voice_spends s JOIN voice_batches b ON b.session_id = s.batch_id
+  WHERE s.code_id = ?1 AND s.ref = ${ref} AND s.created_at > ${since} AND b.livemode = ?2 AND b.refunded_at IS NULL`;
 export async function spend(env, codeId, ref, chars) {
   const token = crypto.randomUUID();
+  const t = now(), since = t - REREAD_FREE_SECONDS;
   const [, paid, mine] = await env.DB.batch([
     env.DB.prepare(`${USABLE}
       INSERT INTO voice_spends (code_id, ref, token, batch_id, chars, created_at)
       SELECT ?1, ?4, ?6, session_id, MIN(remaining, ?5 - before), ?3 FROM usable
       WHERE total >= ?5 AND before < ?5
-        AND NOT EXISTS (${PAID})`)
-      .bind(codeId, liveFlag(env), now(), ref, chars, token),
-    env.DB.prepare(PAID.replace('?4', '?3')).bind(codeId, liveFlag(env), ref),
+        AND NOT EXISTS (${PAID('?4', '?7')})`)
+      .bind(codeId, liveFlag(env), t, ref, chars, token, since),
+    env.DB.prepare(PAID('?3', '?4')).bind(codeId, liveFlag(env), ref, since),
     env.DB.prepare('SELECT 1 FROM voice_spends WHERE code_id = ? AND ref = ? AND token = ?').bind(codeId, ref, token),
   ]);
   const charged = mine.results.length > 0;

@@ -18,9 +18,12 @@ No balance cap (Nick declined a cap; monitor instead).
 
 ## Rules
 - Each purchase is its own batch with a 12-month expiry; oldest batch is spent first.
+  CHECK BEFORE LAUNCH (12/19 review): codes anyone can use, bought for someone else, look like gift cards, and
+  some US states (e.g. California) ban expiry on those. Confirm with Stripe/terms, or drop the expiry.
 - New prices apply to new packs only.
 - Terms allow cancelling unused hours with a refund (voice retired, big Microsoft price change).
-- Re-reads/rewinds/loops replay cached audio — no second charge.
+- Re-reads/rewinds/loops within 24 hours are free (ledger REREAD_FREE_SECONDS). After that the same text is
+  charged again, because the server no longer has the audio and Microsoft bills the new synthesis.
 
 ## Codes, not accounts
 - Purchase -> Lemon Squeezy webhook -> Worker creates a code, emails it, page shows it once with Copy.
@@ -33,16 +36,19 @@ No balance cap (Nick declined a cap; monitor instead).
 
 ## Plumbing
 - Ledger in D1 (donation-goal Worker's database): codes, batches, usage.
-- Voice server checks balance before each premium request, calls Azure, deducts characters actually read.
+- Voice server charges the characters it sends to Azure (what Microsoft bills), before the call; releases them if Azure fails.
   Out of hours mid-reading -> fall back to a free voice + "buy more" link.
 - Balance shown next to the voice menu; orange a month before the earliest batch expires.
 - Refund webhook removes that batch's remaining hours.
 - Admin summary page: sales, hours sold/used/owed, est. Microsoft bill this month, expiring soon.
 - Azure budget alert; kill switch turns premium voices off instantly.
+- Leak check (12/19): credits are prepaid, so the Azure bill can only outrun sales through a bug. The voice server
+  counts chars sent to Azure per day and compares with chars charged in the ledger; gap > 10% flips the kill switch.
 
 ## Cost basis
 Azure standard neural ~$15-16 per 1M chars (~$0.86 per listening hour). Lemon Squeezy ~5% + $0.50 per sale.
-Margins: 40% / 33% / 30% / 28% / 25% from smallest to largest pack.
+Margins with Stripe Managed Payments (~6.4% + 30c) at $16/1M chars, before tax (12/19):
+~46% / 35% / 29% / 26% / 23% from smallest to largest pack. (Old 40/33/30/28/25 used Lemon Squeezy fees.)
 Sonia alone did ~181M chars (~3,350 hours) in the 30 days before Microsoft pulled her.
 
 ## Customer-experience additions (12/18)
@@ -73,7 +79,8 @@ each with a sample clip; check whether Azure speaking styles (e.g. cheerful) are
 - One Product "Premium voice credits", five Prices (the character packs above); metadata chars=<n>.
 - Webhooks to the Worker: checkout.session.completed (create batch + code + email), charge.refunded (remove batch).
 - Stripe MCP / plugin not usable from the remote session (needs interactive login); build against the REST API.
-- Azure sign-up blocked by Microsoft fraud check 12/19; support ticket filed. Build payments + ledger first, Azure last.
+- Azure account WORKS (12/19, Speech resource "Read-Aloud", East US). Start on Free F0 (500k chars/month) for
+  building and sample clips; switch to Standard S0 at launch.
 
 ## Built 12/18, test mode only, nothing deployed (branch voice-credits)
 - worker/voice-credits (checkout, webhook, codes, ledger, emails, admin page), premium-voices.html/.js (noindex),
@@ -95,6 +102,17 @@ each with a sample clip; check whether Azure speaking styles (e.g. cheerful) are
   schema.sql run remotely; live keys and secrets set; setup_stripe.mjs --live; webhook endpoint added in Stripe;
   privacy and terms pages updated.
 - Still to build once Azure works: voice server spending, voice-menu balance and warnings, samples, free-voice fallback.
+- Voice-server rules from the 12/19 review:
+  - Premium audio cache on DISK, kept at least 24 hours (match REREAD_FREE_SECONDS), premium only, with a size cap.
+    The current memory cache (100 entries / 64MB, shared with all free traffic, lost on restart) is not enough.
+  - Premium voices only on the mini PC. Render has its own cache and can't share the one-synthesis-per-ref lock;
+    when the mini PC is down, premium readers get a free voice with a notice.
+  - Premium voices need their own ids (e.g. a premium flag), so RETIRED_VOICES (Sonia -> Hollie etc.) never
+    swaps a paid request onto the free voice.
+  - Leak check above.
+- Decide the launch list: the 9 voices at the top, or the whole Azure catalog (could be hundreds).
+- Ledger change 12/19: voice_spends key is now (token, batch_id) so a ref can be charged again after 24h. Not deployed,
+  so schema.sql is fine as is; the LOCAL dev D1 still has the old table (drop voice_spends there before dev testing).
 - Test-mode run 12/18 (real Stripe Checkout, card 4242, $5 pack): checkout -> webhook 200 -> code shown and saved,
   balance 165,000 chars; refund via API -> charge.refunded 200 -> balance 0. Checkout under Managed Payments asks for a
   full billing address (tax: 6% shown for PA) and offers Link "save my info" (asks a phone unless unticked) - Stripe's
