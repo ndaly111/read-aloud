@@ -55,6 +55,7 @@ async function checkout(env, body) {
     });
     if (!session.managed_payments?.enabled || session.livemode !== !!ledger.liveFlag(env))
       throw new Error('Checkout mode or Managed Payments mismatch');
+    await ledger.countEvent(env, 'checkout').catch(e => console.error('count checkout:', e.message));
     return json({ url: session.url, session: session.id });
   } catch (e) {
     console.error(e.message);
@@ -199,13 +200,18 @@ async function browser(request, env, ctx, url, cors) {
   if (url.pathname === '/checkout') return checkout(env, body);
   if (url.pathname === '/forgot') return forgot(env, body, ip, ctx);
   if (url.pathname === '/rating') return rating(env, body, ip, request);
+  if (url.pathname === '/event') {
+    if (!['view', 'visitor'].includes(body.event)) return fail('bad_event', 400);
+    await ledger.countEvent(env, body.event);
+    return json({ ok: true });
+  }
   const code = await ledger.findCode(env, body.code);
   return code ? json({ ok: true, ...await ledger.balance(env, code.id) }) : fail('unknown_code', 404);
 }
 
 async function route(request, env, ctx, url, cors) {
   const path = url.pathname;
-  if (['/checkout', '/order', '/balance', '/forgot', '/rating'].includes(path)) return browser(request, env, ctx, url, cors);
+  if (['/checkout', '/order', '/balance', '/forgot', '/rating', '/event'].includes(path)) return browser(request, env, ctx, url, cors);
   if (path === '/webhook' && request.method === 'POST') return webhook(request, env);
   if (path === '/admin' || path === '/admin/move' || path === '/admin/report') return admin(request, env, path);
   if (['/spend', '/commit', '/release'].includes(path) && request.method === 'POST') {

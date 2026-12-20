@@ -72,6 +72,11 @@ const voiceName = id => {
 };
 const voiceLanguage = id => LANGUAGES[id.slice(0, 5)] || id.slice(0, 5);
 
+// "120 visitors (150 page views), 4 opened checkout, 1 bought: 0.8% of visitors"
+const funnelLine = f => `${num(f.visitors)} ${f.visitors === 1 ? 'visitor' : 'visitors'} (${num(f.views)} page views), ` +
+  `${f.checkouts} opened checkout, ${f.purchases} bought` +
+  (f.visitors ? `: ${(Math.round(1000 * f.purchases / f.visitors) / 10)}% of visitors` : '');
+
 // Nick's nightly email (12/20): purchases, characters used vs outstanding, cost of what is owed, ratings.
 export function sendReport(env, d) {
   const pct = (up, down) => up + down ? Math.round(100 * up / (up + down)) + '% liked' : 'no votes';
@@ -92,6 +97,10 @@ Sold: ${num(d.sold)}
 Used: ${num(d.used)} (${num(d.used_day)} in the last 24 hours)
 Outstanding: ${num(d.owed)} (${hours(d.owed)})
 Cost to serve the outstanding characters: about ${owedCost} (Microsoft, at $${AZURE_USD_PER_MILLION} per million)
+
+BUYING PAGE
+Last 24 hours: ${funnelLine(d.funnel_day)}
+Since 12/20: ${funnelLine(d.funnel_all)}
 
 RATINGS
 New in the last 24 hours: ${newVotes}. All time: ${totalVotes}.
@@ -120,6 +129,8 @@ ${card('Est. Microsoft bill this month', money(d.month_chars / 1e6 * AZURE_USD_P
 <div class="scroll"><table><tr><th>Order</th><th>Date</th><th>Email</th><th>Price</th><th>Bought</th><th>Left</th></tr>
 ${d.recent.map(o => `<tr><td>${esc(o.order_no)}</td><td>${date(o.created_at)}</td><td>${esc(o.email)}</td><td>${money(o.subtotal_cents)}</td><td>${num(o.chars)}</td><td>${o.refunded_at ? 'Refunded' : num(left(o))}</td></tr>`).join('')}
 </table></div>
+<h2>Buying page</h2>
+<p>Last 24 hours: ${esc(funnelLine(d.funnel_day))}<br>Since 12/20: ${esc(funnelLine(d.funnel_all))}</p>
 <h2>Voice ratings</h2>
 ${(d.ratings || []).length ? `<div class="scroll"><table><tr><th>Voice</th><th>&#128578; Like</th><th>&#128577; Dislike</th><th>Liked</th></tr>
 ${d.ratings.map(r => `<tr><td>${esc(r.voice.replace(/Neural$/, '').replace(':DragonHDLatest', ' (Advanced)'))}</td><td>${r.up}</td><td>${r.down}</td><td>${Math.round(100 * r.up / Math.max(1, r.up + r.down))}%</td></tr>`).join('')}

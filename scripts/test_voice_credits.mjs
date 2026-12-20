@@ -310,6 +310,7 @@ test('checkout uses Managed Payments, the right price and the saved code', async
     : { id: 'cs_test_new', url: 'https://checkout.stripe.com/c/1', livemode: false, managed_payments: { enabled: managed } });
   const r = await s.call('/checkout', { body: { pack: '165k', code } });
   assert.deepEqual(r.data, { url: 'https://checkout.stripe.com/c/1', session: 'cs_test_new' });
+  assert.equal(s.db.prepare("SELECT SUM(count) AS n FROM page_events WHERE event = 'checkout'").get().n, 1, 'opened checkout is counted');
   const form = new URLSearchParams(calls[1].init.body);
   assert.equal(form.get('managed_payments[enabled]'), 'true');
   assert.equal(form.get('line_items[0][price]'), 'price_1');
@@ -420,6 +421,10 @@ test('nightly report emails Nick purchases, characters, outstanding cost and rat
   await s.spend(await s.codeOf('a'), 5000, 'x');
   await s.call('/rating', { body: { voice: 'hi-IN-AartiNeural', score: 1, source: 'reading' } });
   await s.call('/rating', { body: { voice: 'ja-JP-Nanami:DragonHDLatestNeural', score: -1, source: 'unheard' } });
+  await s.call('/event', { body: { event: 'view' } });
+  await s.call('/event', { body: { event: 'view' } });
+  await s.call('/event', { body: { event: 'visitor' } });
+  assert.equal((await s.call('/event', { body: { event: 'hack' } })).status, 400);
   s.mail.length = 0;
   await worker.scheduled({ cron: '* * * * *' }, s.env);
   assert.equal(s.mail.length, 0, 'the minute job sends nothing');
@@ -428,7 +433,8 @@ test('nightly report emails Nick purchases, characters, outstanding cost and rat
   const m = s.mail[0];
   assert.equal(m.to, 'nick@example.com');
   for (const want of ['1 purchase, $2.50', 'Sold: 55,000', 'Used: 5,000', 'Outstanding: 50,000', 'about $0.80',
-    'Aarti (Hindi): 1 like, 0 dislike, 100% liked', 'Nanami Advanced (Japanese): 0 like, 1 dislike, 0% liked', 'All time: 2.'])
+    'Aarti (Hindi): 1 like, 0 dislike, 100% liked', 'Nanami Advanced (Japanese): 0 like, 1 dislike, 0% liked', 'All time: 2.',
+    'Last 24 hours: 1 visitor (2 page views), 0 opened checkout, 1 bought: 100% of visitors'])
     assert.ok(m.text.includes(want), `report should include "${want}"
 ${m.text}`);
   const toml = fs.readFileSync(new URL('../worker/voice-credits/wrangler.toml', import.meta.url), 'utf8');

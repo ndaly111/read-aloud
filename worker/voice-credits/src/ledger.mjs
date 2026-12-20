@@ -170,6 +170,24 @@ export async function rate(env, voice, who, score, source, country) {
     .bind(voice, who, score, source, country, now()).run();
 }
 
+export async function countEvent(env, event) {
+  await env.DB.prepare(`INSERT INTO page_events (hour, event, count) VALUES (?, ?, 1)
+    ON CONFLICT (hour, event) DO UPDATE SET count = count + 1`).bind(Math.floor(now() / 3600), event).run();
+}
+
+// Buying-page funnel since `since` (unix seconds): visitors, views, checkouts opened, purchases.
+async function funnel(env, since) {
+  const ev = await env.DB.prepare(`SELECT
+      COALESCE(SUM(CASE WHEN event = 'view' THEN count END), 0) AS views,
+      COALESCE(SUM(CASE WHEN event = 'visitor' THEN count END), 0) AS visitors,
+      COALESCE(SUM(CASE WHEN event = 'checkout' THEN count END), 0) AS checkouts
+    FROM page_events WHERE hour >= ?`).bind(Math.floor(since / 3600)).first();
+  const bought = await env.DB.prepare('SELECT COUNT(*) AS n FROM voice_batches WHERE livemode = ? AND created_at >= ?')
+    .bind(liveFlag(env), since).first();
+  return { ...ev, purchases: bought.n };
+}
+const FUNNEL_START = Date.UTC(2026, 11, 20, 19) / 1000;   // page counting began 12/20
+
 // Figures for Nick's nightly email: last 24 hours and all time, live money only.
 export async function report(env) {
   const t = now(), since = t - 86400, live = liveFlag(env);
@@ -185,7 +203,8 @@ export async function report(env) {
     JOIN voice_batches b ON b.session_id = s.batch_id WHERE s.created_at >= ? AND b.livemode = ?`).bind(since, live).first();
   const ratings = await env.DB.prepare(`SELECT voice, SUM(score = 1) AS up, SUM(score = -1) AS down,
       SUM(updated_at >= ?) AS day FROM voice_ratings GROUP BY voice ORDER BY COUNT(*) DESC, voice`).bind(since).all();
-  return { ...money, used_day: usedDay.chars, ratings: ratings.results };
+  return { ...money, used_day: usedDay.chars, ratings: ratings.results,
+    funnel_day: await funnel(env, since), funnel_all: await funnel(env, FUNNEL_START) };
 }
 
 export async function adminTotals(env) {
@@ -204,5 +223,6 @@ export async function adminTotals(env) {
     'FROM voice_batches WHERE livemode = ? ORDER BY created_at DESC LIMIT 25').bind(live).all();
   const ratings = await env.DB.prepare(`SELECT voice, SUM(score = 1) AS up, SUM(score = -1) AS down
     FROM voice_ratings GROUP BY voice ORDER BY COUNT(*) DESC, voice`).all();
-  return { ...totals, month_chars: spent.chars, recent: recent.results, ratings: ratings.results };
+  return { ...totals, month_chars: spent.chars, recent: recent.results, ratings: ratings.results,
+    funnel_day: await funnel(env, t - 86400), funnel_all: await funnel(env, FUNNEL_START) };
 }

@@ -334,6 +334,17 @@
   let session = window.pvReturn;   // set in the page head, which also cleans the address
   try { session = session || sessionStorage.getItem('ra_voice_return'); } catch (_) {}
   showBalance();
+  // Buying-page funnel: every load is a view; the first load per browser per day is a visitor.
+  // Coming back from Stripe is not a new visit. Totals only; nothing identifies the reader.
+  if (!session) {
+    const today = new Date().toISOString().slice(0, 10);
+    const first = get('ra_pv_seen') !== today;
+    if (first) set('ra_pv_seen', today);
+    const count = event => fetch(API + '/event', { method: 'POST', keepalive: true,
+      headers: { 'content-type': 'application/json' }, body: JSON.stringify({ event }) }).catch(() => {});
+    count('view');
+    if (first) count('visitor');
+  }
   if (session) finishOrder(session);
   // The reader's "Forgot your code?" link: open the email recovery form straight away.
   else if (location.hash === '#forgot') {

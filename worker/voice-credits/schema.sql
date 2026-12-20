@@ -76,3 +76,12 @@ CREATE TABLE IF NOT EXISTS voice_ratings (
   updated_at INTEGER NOT NULL,
   PRIMARY KEY (voice, who)
 );
+
+-- Buying-page funnel (12/20): hourly totals only, no identifiers. view = every page load,
+-- visitor = first load per browser per day, checkout = Stripe checkout opened (counted server-side).
+CREATE TABLE IF NOT EXISTS page_events (
+  hour INTEGER NOT NULL,
+  event TEXT NOT NULL,
+  count INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (hour, event)
+);
