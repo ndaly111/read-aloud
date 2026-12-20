@@ -2151,6 +2151,8 @@ body.focus-mode .controls { flex: none; }
   max-width: 100%;
 }
 .note-btn:hover { background: var(--vermilion-dark); }
+a.note-btn { display: inline-block; text-decoration: none; }
+a.note-btn:hover { color: var(--paper-bright); }
 .note-btn[hidden], .note-thanks[hidden] { display: none; }
 .note-thanks { font-family: var(--font-mono); font-size: 0.8rem; color: var(--vermilion-dark); }
 .note-close {

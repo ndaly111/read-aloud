@@ -9,7 +9,7 @@
 <meta name="description" content="Free text-to-speech tool with natural-sounding Standard voices. Paste text, pick a voice and speed, and listen instantly. Basic voices work offline on your device.">
 
 <!-- ——— Retro CSS ——— -->
-  <link rel="stylesheet" href="/styles.css?v=20261219b">
+  <link rel="stylesheet" href="/styles.css?v=20261220a">
   <script src="/nav-menu.js?v=20261016a" defer></script>
   <link rel="stylesheet" href="/donation-experiment.css?v=20261008a">
   <script src="/cookie-consent.js?v=20261007b" defer></script>
@@ -51,14 +51,13 @@
         Paste any text — an email you're proofing, a chapter you'd rather hear, lecture notes, a long thread — and let it read itself back. Basic voices stay on your device and work offline. The Standard voices sound like a real person reading to you — and all of it is free, no sign‑up, no account.
       </p>
 
-      <aside class="note-banner" id="soniaNote" aria-label="A note about the Sonia voice" hidden>
+      <aside class="note-banner" id="soniaNote" aria-label="Sonia is back" hidden>
         <button type="button" class="note-close" id="soniaClose" aria-label="Hide this note">&times;</button>
-        <p class="note-kicker">A note about Sonia</p>
-        <p>A lot of you asked about Sonia. Unfortunately, Microsoft has discontinued free access to Sonia and put it behind a paywall.</p>
-        <p>I've gotten a lot of feedback about Sonia. If you're interested in getting Sonia added back, please click the button below. I would have to charge a small fee for it, unfortunately, but the rest of the voices and the site will stay totally free, as always!</p>
+        <p class="note-kicker">Sonia is back</p>
+        <p>Thank you to everyone who voted. Sonia is back as a Premium voice, and she brought friends: Libby, Ryan, Thomas and more, plus new Advanced Premium voices.</p>
+        <p>Microsoft charges for these voices, so they cost a little. Listening time starts at $2.50 for about an hour, and it never expires. Every other voice, and the rest of the site, stays totally free, as always!</p>
         <p class="note-sign">&mdash;Nick</p>
-        <button type="button" class="note-btn" id="soniaBtn">I'd like Sonia back and would be willing to pay a little for access</button>
-        <span class="note-thanks" id="soniaThanks" aria-live="polite" hidden>Thanks, your vote is counted.</span>
+        <a class="note-btn" id="soniaBtn" href="/premium-voices.html">Hear the voices</a>
       </aside>
 
     </div>
@@ -153,6 +152,10 @@
 <section class="updates-strip" aria-labelledby="updates-heading">
   <h2 id="updates-heading" class="updates-heading">Latest <em>updates.</em></h2>
   <ul class="updates-list">
+    <li>
+      <span class="upd-date">Dec 20, 2026</span>
+      <span class="upd-text">Sonia is back, along with Libby, Ryan, Thomas and other voices Microsoft now charges for. Choose one under Premium in the voice menu and buy a little listening time; it never expires. Every other voice stays free. (Thanks to everyone who voted for Sonia.)</span>
+    </li>
     <li>
       <span class="upd-date">Dec 16, 2026</span>
       <span class="upd-text">Microsoft has retired some of the premium voices, including Sonia (UK), and replaced them with new ones. The voice menu now shows who is really speaking: Hollie for UK English, Yvette and Yves for French, Tanja and Christoph for German, and Isabella for Italian. (Thanks to the reader who wrote in about this.)</span>
@@ -370,10 +373,10 @@
 
 <!-- main logic -->
 <script src="playback-diagnostics.js?v=20261028b"></script>
-<script src="sonia-note.js?v=20261218a"></script>
+<script src="sonia-note.js?v=20261219a"></script>
 <script src="audio/samples/samples.js?v=20261219a"></script>
-<script src="paid-voices.js?v=20261219d"></script>
-<script src="readaloud.js?v=20261219d"></script>
+<script src="paid-voices.js?v=20261220a"></script>
+<script src="readaloud.js?v=20261220a"></script>
 
 <!-- feedback form submit (Cloudflare Worker -> email; Turnstile-verified) -->
 <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
