@@ -86,7 +86,7 @@ test('a purchase makes one code and one batch, however often Stripe repeats it',
   assert.ok(s.mail[0].text.includes(code));
   const b = await s.balance(code.toLowerCase().replaceAll('-', ' '));
   assert.equal(b.chars, 55000);
-  assert.ok(Math.abs(b.next_expiry - nowS() - 365.5 * DAY) < DAY);
+  assert.ok(b.next_expiry - nowS() > 99 * 365 * DAY);   // credits never expire (100-year date)
 });
 
 test('bad signatures, old signatures and unpaid or unrelated sessions create nothing', async () => {

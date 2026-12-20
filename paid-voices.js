@@ -13,7 +13,6 @@
   // (remembered) and /?paidvoices=0 turns it off again.
   const LAUNCHED = false;
   const PREVIEW_KEY = 'ra_paid_preview';
-  const SOON_MS = 30 * 86400000;
   const LOW_MINUTES = 10;
 
   const get = key => { try { return localStorage.getItem(key); } catch (_) { return null; } };
@@ -52,7 +51,7 @@
   }
   const rateFor = id => (catalog[id] && Number(catalog[id].rate)) || 1;
   // Credit characters this text uses with this voice (HD voices use 2 per character).
-  const cost = (id, text) => billable(text) * rateFor(id);
+  const cost = (id, text) => Math.ceil(billable(text) * rateFor(id));
 
   function label(id) {
     const v = catalog[id];
@@ -204,12 +203,6 @@
         } else {
           if (need) parts.push(' This text uses ' + hoursText(need / rate, speed) + '.');
           if (minutes(voiceChars, speed) <= LOW_MINUTES) { parts.push(' Running low. ', link('Buy more')); soon = true; }
-        }
-        if (balance.next_expiry && balance.next_expiry * 1000 - Date.now() < SOON_MS) {
-          const day = new Date(balance.next_expiry * 1000).toLocaleDateString(undefined,
-            { year: 'numeric', month: 'long', day: 'numeric' });
-          parts.push(' Some of your time expires on ' + day + '.');
-          soon = true;
         }
       }
     }

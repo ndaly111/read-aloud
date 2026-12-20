@@ -29,7 +29,7 @@
     <p class="eyebrow"><span>Read‑Aloud</span><span class="sep">·</span><span>Privacy Policy</span></p>
     <h1>How <em>your text</em> is handled.</h1>
     <p class="lead">Browser voices stay on your device. Premium neural voices stream through our TTS server and use Microsoft Edge TTS. Text is not stored. Ads and analytics run without cookies unless you accept; accepting allows personalized ads and analytics cookies.</p>
-    <p class="last-updated"><strong>Last updated</strong> November 18, 2026</p>
+    <p class="last-updated"><strong>Last updated</strong> December 19, 2026</p>
   </header>
 
   <article class="content">
@@ -51,7 +51,7 @@
 
   <h2>2) How text-to-speech works</h2>
   <p>
-    Read-Aloud offers two types of voices with different privacy characteristics:
+    Read-Aloud offers three types of voices with different privacy characteristics:
   </p>
 
   <div class="box">
@@ -68,6 +68,13 @@
       <strong>Text is processed in real-time and is not stored on our server or logged.</strong>
       The audio is streamed back to your browser and played.
     </p>
+
+    <p><strong>Premium and Advanced Premium voices (paid listening time)</strong></p>
+    <p style="margin-bottom:0">
+      When you select a paid voice, your text is sent to our TTS server, which forwards it to Microsoft Azure AI Speech to generate the audio.
+      To make replays free, our server keeps the generated audio and its word timings (not your text) for about a day, filed under a one-way fingerprint of the voice and text, and then deletes it.
+      The request also carries your listening-time code so the characters can be deducted from your balance.
+    </p>
   </div>
 
   <h2>3) Information we collect</h2>
@@ -76,6 +83,12 @@
     <ul>
       <li>
         <strong>Support messages:</strong> if you email us or use the contact form, we receive the information you send (such as your name, email address, and message) so we can reply.
+      </li>
+      <li>
+        <strong>Listening-time purchases:</strong> if you buy listening time for paid voices, Stripe collects your payment details and billing address; we never see your card number.
+        From Stripe we receive your email address, the amount paid and the currency. We store your email address, your code, your orders, refunds,
+        and how many characters each code has used, so we can email your code, answer "Forgot your code?" requests, keep your balance and handle refunds.
+        Your email address is used only for these purposes. There is no account and no password.
       </li>
     </ul>
 
@@ -181,6 +194,13 @@ The homepage shows a small strip of products sold on Amazon. Because the links l
     <li><strong>You can avoid this:</strong> Select a standard browser voice instead of a neural voice to keep text processing local.</li>
   </ul>
 
+  <h3>Paid voices (Microsoft Azure AI Speech) and payments (Stripe)</h3>
+  <ul>
+    <li><strong>Microsoft Azure AI Speech:</strong> generates the audio for Premium and Advanced Premium voices from the text you choose to have read. Microsoft's data practices apply to this processing.</li>
+    <li><strong>Stripe:</strong> processes listening-time payments and handles sales tax and VAT as the seller of record (shown at checkout as "Sold through Link"). Stripe emails your receipt and handles your payment information under its own privacy policy.</li>
+    <li><strong>Cloudflare:</strong> runs the small server function that keeps your balance, sends your code by email, and protects the "Forgot your code?" form with Turnstile.</li>
+  </ul>
+
   <h3>Contact and feedback forms</h3>
   <p>
     If you use our contact or feedback form, your message is sent to a small server function we run on Cloudflare,
@@ -201,6 +221,8 @@ The homepage shows a small strip of products sold on Amazon. Because the links l
   <h2>6) How long we keep information</h2>
   <p>
     We keep support emails/contact form messages only as long as needed to respond and for reasonable record-keeping.
+    Listening-time purchase records (email address, code, orders and usage) are kept while the code has credit and afterwards as long as needed for tax and accounting records.
+    Audio made with paid voices is deleted from our server after about a day.
     Hosting/third-party providers may retain logs according to their own retention practices.
   </p>
 

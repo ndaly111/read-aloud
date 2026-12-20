@@ -143,6 +143,13 @@ each with a sample clip; check whether Azure speaking styles (e.g. cheerful) are
   REGION are in /home/ubuntu/tts.env; SDK 1.53.2 installed in the prod .venv. Nick to regenerate Key 1 after launch
   (it was pasted in chat).
 - Still to build: the Azure catalog diff if the launch list grows.
+- DECIDED 12/19 (Nick: "get the rest done"):
+  - HD_RATE = 1.5. Azure retail price list (eastus): "Neural HD Text to Speech" $22/1M vs S1 neural $15/1M = 1.47.
+    Server and client round the charge up (ceil).
+  - CREDITS NEVER EXPIRE (gift-card rules: California bans expiry, federal law needs 5+ years). Ledger keeps
+    expires_at with a 100-year date; emails, pages and balance lines no longer mention expiry.
+  - privacy.html + terms.html updated (paid voices, purchase data, Azure/Stripe/Cloudflare, ~1-day audio cache,
+    refunds, fallback, CJK x2, HD x1.5).
 - SAMPLE CLIPS DONE 12/19: api/make_premium_samples.py (run in WSL: source tts.env, prod venv python) made a
   14-20s clip per voice (19 clips, ~1.9MB, ~6.4k chars billed) in audio/samples/ + samples.js (id -> file).
   Reader: "Hear <voice>" button at the start of the balance line. Buying page: "Hear the voices" section,
@@ -152,7 +159,7 @@ each with a sample clip; check whether Azure speaking styles (e.g. cheerful) are
 - paid-voices.js (loaded before readaloud.js): reads GET /api/premium/voices from the primary only, adds a
   "Paid voices (listening time)" group per language (values paid:<azure id>; HD ids keep their colon), and a
   balance line under the voice menu (#paidLine): characters left, hours at 1x and at the current speed, what
-  this text uses, HD "2 characters per character", orange when low (<=10 min), short for this text, or
+  this text uses, HD "1.5 characters per character", orange when low (<=10 min), short for this text, or
   expiring within 30 days. Code = localStorage ra_voice_code, shared with premium-voices.html (code entry,
   forget and buying stay on that page; the line links there). Balance from Worker /balance, then kept fresh
   from X-Credits-Remaining.

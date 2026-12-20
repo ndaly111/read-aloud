@@ -166,10 +166,11 @@ def run_checks(client):
     check("CJK billed as Azure bills it (x2)", pe.billable_chars("你好，世界。Hi") == 14)
     ledger, azure = fresh()
     r = post(client, text, voice="premium:en-GB-Sonia:DragonHDLatestNeural")
-    check("HD voice: charged at its rate (2 per character)", r.status_code == 200
-          and ledger.calls[0][1]["chars"] == 2 * len(text), str(ledger.calls[:1]))
+    hd_chars = -(-len(text) * 3 // 2)   # rate 1.5, rounded up
+    check("HD voice: charged at its rate (1.5 per character, rounded up)", r.status_code == 200
+          and ledger.calls[0][1]["chars"] == hd_chars, str(ledger.calls[:1]))
     check("HD voice: Azure got the HD id", azure.calls[-1][1] == "en-GB-Sonia:DragonHDLatestNeural")
-    check("HD voice: leak check counts the same units", pe.usage()[0]["azure_chars"] == pe.usage()[0]["charged_chars"] == 2 * len(text))
+    check("HD voice: leak check counts the same units", pe.usage()[0]["azure_chars"] == pe.usage()[0]["charged_chars"] == hd_chars)
 
     print("Not enough credits")
     ledger, azure = fresh()

@@ -62,10 +62,13 @@ export async function release(env, codeId, ref, token) {
 }
 
 // Records a paid Checkout Session. Repeats are no-ops: the session id is the key everywhere.
+const NEVER_YEARS = 100;
 export async function recordPurchase(env, session) {
   const t = now();
+  // Credits never expire (Nick 12/19): codes are transferable like gift cards, and California and
+  // others ban expiry on those. The column stays (and is still checked) with a 100-year date.
   const expires = new Date(t * 1000);
-  expires.setUTCFullYear(expires.getUTCFullYear() + 1);
+  expires.setUTCFullYear(expires.getUTCFullYear() + NEVER_YEARS);
   const topUp = Number(session.metadata.code_id) || 0;
   const local = session.presentment_details;   // set when Stripe charged in the reader's own currency
   await env.DB.batch([

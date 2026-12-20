@@ -7,8 +7,8 @@ Curated list (Nick 12/19; the full 246-voice diff was "way too many"):
              character per billed character.
   HD       - "deluxe" Dragon HD versions of the top voices. Rate HD_RATE: each
              character uses HD_RATE credit characters, because Azure bills HD
-             above standard. CONFIRM the real HD price from Azure billing before
-             launch and set HD_RATE to match.
+             above standard: $22 vs $15 per 1M chars (Azure retail price list,
+             "Neural HD Text to Speech", eastus, checked 12/19) = 1.47, so 1.5.
 Each id is checked against Azure's live list (must exist, GA) and standard ids
 against Edge (never sell a voice that is free on the site).
 
@@ -49,7 +49,7 @@ HD = [
     "en-GB-Sonia:DragonHDLatestNeural", "en-GB-Ryan:DragonHDLatestNeural",
     "en-US-Davis:DragonHDLatestNeural", "en-US-Jane:DragonHDLatestNeural", "en-US-Ava:DragonHDLatestNeural",
 ]
-HD_RATE = 2
+HD_RATE = 1.5
 
 
 def build(azure: list, edge_ids: set) -> dict:

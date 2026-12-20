@@ -25,7 +25,7 @@ Your code: ${o.code}
 This order: ${num(o.chars)} characters, ${hours(o.chars)}
 Order number: ${o.order_no}
 Paid: ${money(o.total_cents, o.currency)}
-Use by: ${date(o.expires_at)}
+Your credits never expire.
 
 The code is already saved in the browser you bought it with. To use it on another device, enter it at:
 ${shop(env)}
@@ -39,7 +39,6 @@ export const sendMoved = (env, o) => send(env, o.email, 'Your new Read-Aloud pre
 Your new code: ${o.code}
 
 Left from order ${o.order_no}: ${num(left(o))} characters, ${hours(left(o))}
-Use by: ${date(o.expires_at)}
 
 To use it, open this page. If your old code is still saved there, choose "Forget this code on this device" first, then enter the new one:
 ${shop(env)}
@@ -52,8 +51,7 @@ ${orders.map(o => `Order ${o.order_no}, ${date(o.created_at)}${o.refunded_at ? '
 Code: ${o.code}
 Paid: ${money(o.total_cents, o.currency)}
 Bought: ${num(o.chars)} characters, ${hours(o.chars)}
-Left: ${num(left(o))} characters, ${hours(left(o))}
-${o.expires_at <= now() ? 'Expired on' : 'Use by'}: ${date(o.expires_at)}`).join('\n\n')}
+Left: ${num(left(o))} characters, ${hours(left(o))}${o.expires_at <= now() ? `\nExpired on: ${date(o.expires_at)}` : ''}`).join('\n\n')}
 
 You can use: ${num(orders.reduce((sum, o) => sum + left(o), 0))} characters, ${hours(orders.reduce((sum, o) => sum + left(o), 0))}
 

@@ -39,9 +39,7 @@
       else if (!b.ok) line.textContent = TROUBLE;
       else if (!b.chars) line.textContent = 'You have no credits left on this code.';
       else {
-        const day = new Date(b.next_expiry * 1000).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
-        line.textContent = b.chars.toLocaleString() + ' characters left, ' + hours(b.chars) + '. Your oldest credits expire on ' + day + '.';
-        if (b.next_expiry * 1000 - Date.now() < 30 * 86400000) line.className = 'pv-soon';
+        line.textContent = b.chars.toLocaleString() + ' characters left, ' + hours(b.chars) + '. Credits never expire.';
       }
     } catch (_) { line.textContent = TROUBLE; }
   }
