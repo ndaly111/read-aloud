@@ -77,6 +77,29 @@ const funnelLine = f => `${num(f.visitors)} ${f.visitors === 1 ? 'visitor' : 'vi
   `${f.checkouts} opened checkout, ${f.purchases} bought` +
   (f.visitors ? `: ${(Math.round(1000 * f.purchases / f.visitors) / 10)}% of visitors` : '');
 
+// Instant alerts to Nick (12/20). The buyer's address is masked; the admin page has the full one.
+const mask = email => (email || '').replace(/^(.)[^@]*@/, '$1***@');
+export function sendSaleAlert(env, o, totals) {
+  const topUp = o.origin !== o.session_id;
+  return send(env, env.REPORT_TO, `New sale: ${money(o.subtotal_cents)} (${num(o.chars)} characters)`,
+`A premium voice purchase just came in.
+
+Order ${o.order_no}: ${num(o.chars)} characters, ${hours(o.chars)}
+Price: ${money(o.subtotal_cents)} (paid ${money(o.total_cents, o.currency)} including any tax)
+Buyer: ${mask(o.email)}${topUp ? ' (a top-up of an existing code)' : ''}
+
+All sales so far: ${totals.orders} ${totals.orders === 1 ? 'purchase' : 'purchases'}, ${money(totals.cents)} before tax and fees.
+
+Admin page: ${env.WORKER_ORIGIN || ''}/admin`);
+}
+export function sendRefundAlert(env, b, kind) {
+  return send(env, env.REPORT_TO, `${kind === 'dispute' ? 'Chargeback' : 'Refund'}: order ${b.order_no} (${money(b.subtotal_cents)})`,
+`${kind === 'dispute' ? 'A buyer opened a chargeback on' : 'Stripe recorded a refund for'} order ${b.order_no} (${money(b.subtotal_cents)}).
+The ${num(b.remaining)} characters left on it have been removed from the code.
+
+Admin page: ${env.WORKER_ORIGIN || ''}/admin`);
+}
+
 // Nick's nightly email (12/20): purchases, characters used vs outstanding, cost of what is owed, ratings.
 export function sendReport(env, d) {
   const pct = (up, down) => up + down ? Math.round(100 * up / (up + down)) + '% liked' : 'no votes';

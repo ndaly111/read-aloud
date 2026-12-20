@@ -5,7 +5,7 @@
 //   Nick:         GET /admin, POST /admin/move (password ADMIN_KEY)
 import { PACKS, lookupKey, STRIPE_VERSION } from './packs.mjs';
 import * as ledger from './ledger.mjs';
-import { sendPurchase, sendMoved, sendOrders, adminPage, sendReport } from './pages.mjs';
+import { sendPurchase, sendMoved, sendOrders, adminPage, sendReport, sendSaleAlert, sendRefundAlert } from './pages.mjs';
 
 // Nightly report to Nick: 02:05 UTC = 9:05 pm Eastern (10:05 pm in summer). Must match wrangler.toml.
 export const DAILY_REPORT_CRON = '5 2 * * *';
@@ -77,6 +77,12 @@ async function stripeEvent(request, env) {
   return null;
 }
 
+// Nick's instant sale/refund emails. Never fail the webhook over them (Stripe would retry the purchase).
+async function alertNick(sendIt, env) {
+  if (!env.REPORT_TO || !env.MAIL) return;
+  try { await sendIt(); } catch (e) { console.error('alert to Nick failed:', e.message); }
+}
+
 async function webhook(request, env) {
   if (!env.STRIPE_WEBHOOK_SECRET) return fail('not_configured', 503);
   const event = await stripeEvent(request, env);
@@ -84,7 +90,10 @@ async function webhook(request, env) {
   if (Number(event.livemode) !== ledger.liveFlag(env)) return fail('wrong_mode', 400);
   const object = event.data.object;
   if (['charge.refunded', 'charge.dispute.created'].includes(event.type) && object.payment_intent) {
+    const active = await ledger.activeBatchFor(env, object.payment_intent);
     await ledger.recordRefund(env, object.payment_intent);
+    // Alert once: only when this event is what ended the purchase.
+    if (active) await alertNick(() => sendRefundAlert(env, active, event.type === 'charge.dispute.created' ? 'dispute' : 'refund'), env);
   } else if (['checkout.session.completed', 'checkout.session.async_payment_succeeded'].includes(event.type) &&
       object.metadata?.kind === 'voice_credits' && object.payment_status === 'paid') {
     if (ledger.liveFlag(env) && !env.MAIL) return fail('mail_unavailable', 503);
@@ -94,6 +103,8 @@ async function webhook(request, env) {
       if (env.MAIL) await sendPurchase(env, order);
       else console.warn('No MAIL binding: code for ' + order.order_no + ' was not emailed');
       await ledger.markEmailed(env, order.session_id);
+      // Once per order: the buyer's code email went out, so Stripe will not resend this event.
+      await alertNick(async () => sendSaleAlert(env, order, await ledger.salesTotals(env)), env);
     }
   }
   return json({ received: true });

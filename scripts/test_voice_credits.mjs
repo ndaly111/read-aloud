@@ -444,6 +444,24 @@ ${m.text}`);
   assert.equal(s.mail.length, 2, 'admin can send one now');
 });
 
+test('Nick gets one alert per sale and one per refund, never repeated', async () => {
+  const s = setup({ REPORT_TO: 'nick@example.com' });
+  const toNick = () => s.mail.filter(m => m.to === 'nick@example.com');
+  await s.webhook(s.bought('a', { pack: '385k' }));
+  await s.webhook(s.bought('a', { pack: '385k' }));            // Stripe repeats the event
+  assert.equal(toNick().length, 1);
+  assert.match(toNick()[0].subject, /^New sale: \$10\.00 \(385,000 characters\)$/);
+  assert.ok(toNick()[0].text.includes('r***@example.com') && toNick()[0].text.includes('1 purchase, $10.00'), toNick()[0].text);
+  assert.ok(!toNick()[0].text.includes('Reader@Example.com'), 'buyer address is masked');
+  await s.webhook(s.refund('a'));
+  await s.webhook(s.refund('a'));
+  assert.equal(toNick().length, 2);
+  assert.match(toNick()[1].subject, /^Refund: order RA-/);
+  const quiet = setup();                                          // no REPORT_TO: no alerts, purchase still works
+  await quiet.webhook(quiet.bought('b'));
+  assert.equal(quiet.mail.length, 1);
+});
+
 test('browser calls are limited to the site', async () => {
   const s = setup();
   const pre = await s.call('/balance', { method: 'OPTIONS' });

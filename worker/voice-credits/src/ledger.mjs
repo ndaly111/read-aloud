@@ -128,6 +128,14 @@ export async function recordPurchase(env, session) {
 }
 
 // Refunds and chargebacks both end what is left of the purchase.
+// For Nick's alerts: the still-active purchase a refund is about to end, and running sales totals.
+export const activeBatchFor = (env, paymentIntent) => env.DB.prepare(
+  'SELECT order_no, chars, remaining, subtotal_cents FROM voice_batches WHERE payment_intent = ? AND refunded_at IS NULL LIMIT 1')
+  .bind(paymentIntent).first();
+export const salesTotals = env => env.DB.prepare(`SELECT COUNT(*) AS orders,
+    COALESCE(SUM(CASE WHEN refunded_at IS NULL THEN subtotal_cents END), 0) AS cents
+  FROM voice_batches WHERE livemode = ?`).bind(liveFlag(env)).first();
+
 export async function recordRefund(env, paymentIntent) {
   const t = now();
   await env.DB.batch([
