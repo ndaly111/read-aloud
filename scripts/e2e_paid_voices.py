@@ -148,7 +148,7 @@ with sync_playwright() as p:
     set_text(page, TEXT)
     pick(page, "paid:en-GB-SoniaNeural")
     l = line(page) or ""
-    check("no-code line offers to buy", "premium voice" in l and "Get listening time" in l, l)
+    check("no-code line offers a code or buying", "premium voice" in l and "Enter a code" in l and "buy listening time" in l, l)
     check("buy link points at buying page", page.evaluate("document.querySelector('#paidLine a').getAttribute('href')") == "/premium-voices.html")
     fake.reset()
     page.click("#start")
@@ -256,7 +256,7 @@ with sync_playwright() as p:
 
     # 8. Free voice selected: line hidden.
     pick(page, "neural:en-US-AriaNeural")
-    check("line hidden for free voices", line(page) is None)
+    check("free voice still shows the premium balance line", "Premium balance" in (line(page) or "") or "no longer works" in (line(page) or ""), line(page))
 
     # 9. French: Denise listed, falls back to a French free voice.
     page.select_option("#lang", "fr")

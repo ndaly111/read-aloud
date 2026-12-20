@@ -9,7 +9,7 @@
 <meta name="description" content="Free text-to-speech tool with natural-sounding Standard voices. Paste text, pick a voice and speed, and listen instantly. Basic voices work offline on your device.">
 
 <!-- ——— Retro CSS ——— -->
-  <link rel="stylesheet" href="/styles.css?v=20261220e">
+  <link rel="stylesheet" href="/styles.css?v=20261220g">
   <script src="/nav-menu.js?v=20261016a" defer></script>
   <link rel="stylesheet" href="/donation-experiment.css?v=20261008a">
   <script src="/cookie-consent.js?v=20261007b" defer></script>
@@ -92,6 +92,14 @@
               </label>
             </div>
             <p class="paid-line" id="paidLine" aria-live="polite" hidden></p>
+            <form class="paid-code" id="paidCodeForm" hidden>
+              <label for="paidCodeInput">Premium code</label>
+              <input id="paidCodeInput" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-XXXX-XXXX" required>
+              <button type="submit" class="paid-sample">Use code</button>
+              <button type="button" class="paid-link" id="paidCodeCancel">Cancel</button>
+              <a class="paid-link" href="/premium-voices.html#forgot">Forgot your code?</a>
+              <span class="paid-code-msg" id="paidCodeMsg" role="status"></span>
+            </form>
 
             <div class="slider-row">
               <label class="slider" for="rate">
@@ -376,7 +384,7 @@
 <script src="playback-diagnostics.js?v=20261028b"></script>
 <script src="sonia-note.js?v=20261220e"></script>
 <script src="audio/samples/samples.js?v=20261219a"></script>
-<script src="paid-voices.js?v=20261220e"></script>
+<script src="paid-voices.js?v=20261220g"></script>
 <script src="readaloud.js?v=20261220f"></script>
 
 <!-- feedback form submit (Cloudflare Worker -> email; Turnstile-verified) -->

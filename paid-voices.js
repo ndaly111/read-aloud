@@ -168,11 +168,13 @@
     const el = document.getElementById('paidLine');
     if (!el || !lineArgs) return;
     const { value, text, speed } = lineArgs;
-    const id = isPaid(value) ? value.slice(5) : null;
-    el.hidden = !id || !catalog[id];
+    const id = isPaid(value) && catalog[value.slice(5)] ? value.slice(5) : null;
+    // Shown whenever premium voices exist, so the balance and code entry are always on screen.
+    el.hidden = !available;
     // Switching voices (or to a free one) silences the previous voice's sample.
-    if (sampleId && sampleId !== (el.hidden ? null : id)) { if (sample) sample.pause(); sample = null; sampleId = null; }
-    if (el.hidden) return;
+    if (sampleId && sampleId !== id) { if (sample) sample.pause(); sample = null; sampleId = null; }
+    if (el.hidden) { codeForm(false); return; }
+    if (!id) { renderFree(el, speed); return; }
     const parts = [];
     const play = sampleButton(id);
     if (play) parts.push(play, ' ');
@@ -182,11 +184,11 @@
     const need = text.trim() ? cost(id, text) : 0;
     const perChar = rate > 1 ? ' ' + name + ' uses ' + rate + ' characters of credit per character.' : '';
     if (!code()) {
-      parts.push(name + ' is a premium voice — buy listening time, then press Start.' + perChar + ' ', link('Get listening time'));
+      parts.push(name + ' is a premium voice.' + perChar + ' ', codeLink('Enter a code'), ' or ', link('buy listening time'), '.');
     } else if (balanceState === 'loading' || balanceState === 'none') {
       parts.push('Checking your listening time…');
     } else if (balanceState === 'unknown_code') {
-      parts.push('The code saved in this browser no longer works. ', link('Check your code'));
+      parts.push('The code saved in this browser no longer works. ', codeLink('Enter a different code'));
     } else if (balanceState === 'error') {
       parts.push("Couldn't check your listening time right now. You can still press Start.");
     } else {
@@ -207,9 +209,76 @@
         }
       }
     }
+    if (code() && balanceState === 'ok') parts.push(' ', codeLink('Change code'));
     el.replaceChildren(...parts.map(p => typeof p === 'string' ? document.createTextNode(p) : p));
     el.classList.toggle('paid-soon', soon);
   }
+
+  // A free voice is selected: show the premium balance (in Premium-voice time) or a way in.
+  function renderFree(el, speed) {
+    const parts = [];
+    let soon = false;
+    if (!code()) {
+      parts.push('Premium voices: ', codeLink('enter a code'), ' or ', link('buy listening time'), '.');
+    } else if (balanceState === 'loading' || balanceState === 'none') {
+      parts.push('Checking your premium balance…');
+    } else if (balanceState === 'unknown_code') {
+      parts.push('The premium code saved in this browser no longer works. ', codeLink('Enter a different code'));
+    } else if (balanceState === 'error') {
+      parts.push("Couldn't check your premium balance right now.");
+    } else if (!balance.chars) {
+      parts.push('Premium balance: no listening time left. ', link('Buy more'), ' · ', codeLink('Change code'));
+    } else {
+      parts.push('Premium balance: ' + balance.chars.toLocaleString() + ' characters — ' + hoursText(balance.chars, speed) +
+        '. Pick a Premium voice to use it. ', codeLink('Change code'));
+      soon = minutes(balance.chars, speed) <= LOW_MINUTES;
+    }
+    el.replaceChildren(...parts.map(p => typeof p === 'string' ? document.createTextNode(p) : p));
+    el.classList.toggle('paid-soon', soon);
+  }
+
+  // Code entry right in the reader (#paidCodeForm, outside the line so re-renders never wipe what is typed).
+  function codeLink(text) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'paid-link';
+    b.textContent = text;
+    b.onclick = () => codeForm(true);
+    return b;
+  }
+  function codeForm(open) {
+    const form = document.getElementById('paidCodeForm');
+    if (!form) return;
+    form.hidden = !open;
+    document.getElementById('paidCodeMsg').textContent = '';
+    if (open) { const input = document.getElementById('paidCodeInput'); input.value = ''; input.focus(); }
+  }
+  (function wireCodeForm() {
+    const form = document.getElementById('paidCodeForm');
+    if (!form) return;
+    const msg = document.getElementById('paidCodeMsg');
+    document.getElementById('paidCodeCancel').onclick = () => codeForm(false);
+    form.addEventListener('submit', async e => {
+      e.preventDefault();
+      const value = document.getElementById('paidCodeInput').value.trim().toUpperCase();
+      if (!value) return;
+      msg.textContent = 'Checking…';
+      try {
+        const r = await fetch(CREDITS_API + '/balance', { method: 'POST',
+          headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: value }) });
+        const b = await r.json().catch(() => ({}));
+        if (r.status === 404) { msg.textContent = "We don't recognise that code. Please check it and try again."; return; }
+        if (!r.ok || !b.ok) { msg.textContent = "Sorry, that didn't work. Please try again in a minute."; return; }
+        set(CODE_KEY, value);
+        balanceCode = value;
+        balance = { chars: b.chars || 0, canReplay: !!b.can_replay };
+        balanceState = 'ok';
+        checkedAt = Date.now();
+        codeForm(false);
+        render();
+      } catch (_) { msg.textContent = "Sorry, that didn't work. Please try again in a minute."; }
+    });
+  })();
 
   // A synthesis reply carries the code's balance afterwards (X-Credits-Remaining).
   function noteRemaining(chars, canReplay = true) {

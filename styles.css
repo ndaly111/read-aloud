@@ -846,6 +846,21 @@ progress::-moz-progress-bar {
   cursor: pointer;
 }
 .paid-sample:hover { background: var(--vermilion-dark); color: #fff; }
+.paid-link {
+  font: inherit; font-weight: 700; color: var(--vermilion-dark); background: none; border: 0; padding: 0;
+  margin: 0; box-shadow: none; text-transform: none; letter-spacing: inherit; text-decoration: underline;
+  text-underline-offset: 3px; cursor: pointer; min-height: 0;
+}
+.paid-link:hover { background: none; color: var(--vermilion); box-shadow: none; transform: none; }
+.paid-code {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 8px 0 0;
+  font-family: var(--font-mono); font-size: 0.78rem;
+}
+.paid-code[hidden] { display: none; }
+.paid-code label { margin: 0; }
+.paid-code input { flex: 1 1 13rem; width: auto; margin: 0; font-family: var(--font-mono); text-transform: uppercase; }
+.paid-code-msg { flex-basis: 100%; color: var(--ink-soft); }
+.paid-code-msg:empty { display: none; }
 .paid-line.paid-soon { color: #8a4b00; font-weight: 700; }
 
 /* Give each continuous control a full row. Two half-width sliders left too

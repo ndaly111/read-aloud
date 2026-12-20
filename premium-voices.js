@@ -333,4 +333,11 @@
   try { session = session || sessionStorage.getItem('ra_voice_return'); } catch (_) {}
   showBalance();
   if (session) finishOrder(session);
+  // The reader's "Forgot your code?" link: open the email recovery form straight away.
+  else if (location.hash === '#forgot') {
+    toggleAccess(true);
+    $('pvForgot').open = true;
+    renderChallenge();
+    $('pvEmail').focus();
+  }
 })();
