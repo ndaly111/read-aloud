@@ -117,3 +117,19 @@ each with a sample clip; check whether Azure speaking styles (e.g. cheerful) are
   balance 165,000 chars; refund via API -> charge.refunded 200 -> balance 0. Checkout under Managed Payments asks for a
   full billing address (tax: 6% shown for PA) and offers Link "save my info" (asks a phone unless unticked) - Stripe's
   form, not ours.
+
+## Built 12/19, voice server side (branch voice-credits, not deployed)
+- api/premium_engine.py + /api/tts/timed: voice "premium:<azure id>" + credit_code. Flow: /spend (len(text), ref =
+  hash of voice+text) -> disk cache (PREMIUM_CACHE_DIR, 26h, 2GB cap) -> Azure Speech SDK (24kHz 48kbps MP3, word
+  boundaries, same JSON as Edge, engine "premium"). Azure error -> /release. Azure slow (30s) -> 504, charge kept,
+  synthesis keeps running and is cached so the retry is free. One synthesis per ref (lock + in-flight join).
+- Errors are JSON {error}: 402 no_code/not_enough (buy more), 404 unknown_code, 502 failed, 503 unavailable_here
+  (Render) / premium_off / premium_paused, 504 slow. Client: any of these -> free voice + notice.
+- Leak check: premium_usage.db in the cache dir, chars sent to Azure vs charged per UTC day; Azure > charged x1.1 +
+  20k -> premium pauses on this server. GET /admin/premium (usage), POST /admin/premium/resume (x-admin-token).
+- GET /api/premium/voices (list + available). /api/engines has a premium block.
+- tts.env needs: AZURE_SPEECH_KEY, AZURE_SPEECH_REGION=eastus, VOICE_CREDITS_URL (Worker URL), VOICE_CREDITS_SERVER_KEY
+  (= Worker SERVER_KEY). SDK via api/requirements-premium.txt (updater installs it on the mini PC; Render never).
+- Tests: api/selftest_premium.py (fakes; run in the WSL venv), --live does one real Sonia synthesis + writes a sample.
+- Still to build: client (voice menu premium section, code entry, balance, fallback + notices), sample clips, and
+  the Azure catalog diff if the launch list grows.

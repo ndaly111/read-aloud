@@ -1,0 +1,4 @@
+# Premium (paid Azure) voices. Mini PC only: read-aloud-update.sh installs every
+# api/requirements-*.txt there; Render installs only requirements.txt, so it never
+# speaks premium voices (premium_engine.available() is False without the SDK/key).
+azure-cognitiveservices-speech>=1.40

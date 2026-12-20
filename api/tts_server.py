@@ -52,13 +52,15 @@ if _edge_communicate.WSS_URL.startswith(
 try:
     from . import backup_engine          # loaded as the `api` package
     from . import article_extract
+    from . import premium_engine
 except ImportError:
     import backup_engine                 # run directly from api/
     import article_extract
+    import premium_engine
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 # ----------------------------------------------------------------------
@@ -139,7 +141,7 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["GET", "POST", "OPTIONS"],
     allow_headers=["*"],
-    expose_headers=["X-Chars-Remaining"],
+    expose_headers=["X-Chars-Remaining", "X-Credits-Remaining", "X-Engine"],
 )
 
 ALLOWED_ORIGIN_PREFIXES = tuple(ALLOWED_ORIGINS)
@@ -345,6 +347,8 @@ class TimedTTSRequest(BaseModel):
     voice: str = Field(default="en-US-AriaNeural", description="Voice ID")
     engine: str = Field(default="auto", pattern="^(auto|edge|backup)$",
                         description="auto = Edge, falling back to the local backup engine when Edge fails")
+    credit_code: Optional[str] = Field(default=None, max_length=40,
+                                       description="Voice credits code; required for premium:<voice> ids")
 
 
 # ----------------------------------------------------------------------
@@ -571,6 +575,9 @@ async def text_to_speech_timed(request: Request, body: TimedTTSRequest):
     if not check_rate_limit(_client_ip(request)):
         raise HTTPException(status_code=429, detail="Rate limit exceeded. Please wait a moment.")
 
+    if premium_engine.is_premium(body.voice):
+        return await _premium_timed(body)
+
     body.voice = canonical_voice(body.voice)
     if body.voice not in VOICES:
         raise HTTPException(
@@ -659,6 +666,41 @@ async def text_to_speech_timed(request: Request, body: TimedTTSRequest):
     )
 
 
+def _premium_payload(result: dict, text: str) -> bytes:
+    return json.dumps(_timed_payload({
+        "audio": result["audio"],
+        "words": _map_word_offsets(text, result["boundaries"]),
+        "duration_ms": result["duration_ms"],
+        "engine": "premium",
+    }, text)).encode("utf-8")
+
+
+async def _premium_timed(body: TimedTTSRequest):
+    """Paid Azure voice. Errors are JSON {error, ...}; 402/404/502/503/504 mean
+    the client should switch to a free voice (402 also shows "buy more")."""
+    _t0 = time.time()
+    try:
+        payload, info = await premium_engine.serve(
+            body.voice, body.text, body.credit_code, _premium_payload, run_in_threadpool)
+    except premium_engine.PremiumError as e:
+        return JSONResponse(status_code=e.status, content=e.body)
+    _usage_log(body.voice, len(body.text), info["cache"] == "hit", int((time.time() - _t0) * 1000))
+    return StreamingResponse(
+        io.BytesIO(payload),
+        media_type="application/json",
+        # Private: the response is paid audio for one reader's code.
+        headers={"Cache-Control": "private, max-age=3600", "X-Cache": info["cache"], "X-Engine": "premium",
+                 "X-Credits-Remaining": str(info.get("remaining") if info.get("remaining") is not None else "")},
+    )
+
+
+@app.get("/api/premium/voices")
+async def premium_voices():
+    """Premium voice list and whether this server can speak them right now."""
+    return {"available": premium_engine.available(),
+            "voices": {premium_engine.PREFIX + k: v for k, v in premium_engine.PREMIUM_VOICES.items()}}
+
+
 BACKUP_TIMEOUT_S = 60
 # The backup engine renders on the mini PC's CPU (~5x real time with Piper,
 # less when the box is busy). It never renders a whole 1200-char client segment
@@ -719,6 +761,7 @@ async def engines_status():
                  "open_for_s": max(0, int(_edge_open_until - time.time())),
                  "recent_failures": len(_edge_failures)},
         "backup": backup_engine.status(),
+        "premium": premium_engine.status(),
         "fallbacks_served": _fallback_count,
     }
 
@@ -779,6 +822,28 @@ except ImportError:
 
 install_diagnostics(app, os.environ.get("TTS_DIAGNOSTICS_DB") or USAGE_DB_PATH,
                     ALLOWED_ORIGINS, ADMIN_TOKEN)
+
+
+def _require_admin(request: Request, token: Optional[str]) -> None:
+    import hmac
+    supplied = token or request.headers.get("x-admin-token", "")
+    if not ADMIN_TOKEN or not hmac.compare_digest(supplied, ADMIN_TOKEN):
+        raise HTTPException(status_code=401, detail="Unauthorized")
+
+
+@app.get("/admin/premium")
+async def admin_premium(request: Request, token: Optional[str] = None):
+    """Leak check: chars sent to Azure vs chars charged, last 7 days, and pause state."""
+    _require_admin(request, token)
+    return {"status": premium_engine.status(), "usage": premium_engine.usage()}
+
+
+@app.post("/admin/premium/resume")
+async def admin_premium_resume(request: Request, token: Optional[str] = None):
+    """Clear a tripped leak check after the cause is understood."""
+    _require_admin(request, token)
+    premium_engine.reset_trip()
+    return {"status": premium_engine.status()}
 
 
 @app.get("/admin/stats")
