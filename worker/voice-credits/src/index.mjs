@@ -5,7 +5,10 @@
 //   Nick:         GET /admin, POST /admin/move (password ADMIN_KEY)
 import { PACKS, lookupKey, STRIPE_VERSION } from './packs.mjs';
 import * as ledger from './ledger.mjs';
-import { sendPurchase, sendMoved, sendOrders, adminPage } from './pages.mjs';
+import { sendPurchase, sendMoved, sendOrders, adminPage, sendReport } from './pages.mjs';
+
+// Nightly report to Nick: 02:05 UTC = 9:05 pm Eastern (10:05 pm in summer). Must match wrangler.toml.
+export const DAILY_REPORT_CRON = '5 2 * * *';
 
 const json = (body, status = 200, headers = {}) =>
   Response.json(body, { status, headers: { 'cache-control': 'no-store', ...headers } });
@@ -154,6 +157,13 @@ async function admin(request, env, path) {
     return new Response(adminPage(env, await ledger.adminTotals(env)),
       { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } });
   }
+  // Send tonight's report now (testing). JSON-only like /admin/move.
+  if (path === '/admin/report' && request.method === 'POST') {
+    if (!(request.headers.get('content-type') || '').startsWith('application/json')) return fail('json_only', 415);
+    if (!env.REPORT_TO || !env.MAIL) return fail('not_configured', 503);
+    await sendReport(env, await ledger.report(env));
+    return json({ ok: true, sent_to: env.REPORT_TO.replace(/^(.).*@/, '$1***@') });
+  }
   if (path !== '/admin/move' || request.method !== 'POST') return fail('not_found', 404);
   // Browsers resend the password on their own; requiring JSON keeps other sites from posting here.
   if (!(request.headers.get('content-type') || '').startsWith('application/json')) return fail('json_only', 415);
@@ -197,7 +207,7 @@ async function route(request, env, ctx, url, cors) {
   const path = url.pathname;
   if (['/checkout', '/order', '/balance', '/forgot', '/rating'].includes(path)) return browser(request, env, ctx, url, cors);
   if (path === '/webhook' && request.method === 'POST') return webhook(request, env);
-  if (path === '/admin' || path === '/admin/move') return admin(request, env, path);
+  if (path === '/admin' || path === '/admin/move' || path === '/admin/report') return admin(request, env, path);
   if (['/spend', '/commit', '/release'].includes(path) && request.method === 'POST') {
     if (!await sameSecret((request.headers.get('authorization') || '').replace(/^Bearer /, ''), env.SERVER_KEY)) return fail('bad_key', 401);
     const body = await request.json().catch(() => null);
@@ -207,7 +217,13 @@ async function route(request, env, ctx, url, cors) {
 }
 
 export default {
-  async scheduled(_event, env) { await ledger.expireHolds(env); },
+  async scheduled(event, env) {
+    if (event.cron === DAILY_REPORT_CRON) {
+      if (env.REPORT_TO && env.MAIL) await sendReport(env, await ledger.report(env));
+      return;
+    }
+    await ledger.expireHolds(env);
+  },
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const origin = request.headers.get('Origin');

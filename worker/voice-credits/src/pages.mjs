@@ -61,6 +61,45 @@ ${shop(env)}
 ${sign}`);
 
 const AZURE_USD_PER_MILLION = 16;
+
+const LANGUAGES = { 'en-GB': 'English (UK)', 'en-US': 'English (US)', 'fr-FR': 'French', 'fr-CA': 'French (Canada)',
+  'de-DE': 'German', 'it-IT': 'Italian', 'es-ES': 'Spanish (Spain)', 'es-MX': 'Spanish (Mexico)',
+  'pt-BR': 'Portuguese (Brazil)', 'pt-PT': 'Portuguese (Portugal)', 'zh-CN': 'Chinese', 'ja-JP': 'Japanese',
+  'ko-KR': 'Korean', 'hi-IN': 'Hindi' };
+const voiceName = id => {
+  const [base, hd] = id.split(':');
+  return base.slice(6).replace(/Neural$/, '') + (hd ? ' Advanced' : '');
+};
+const voiceLanguage = id => LANGUAGES[id.slice(0, 5)] || id.slice(0, 5);
+
+// Nick's nightly email (12/20): purchases, characters used vs outstanding, cost of what is owed, ratings.
+export function sendReport(env, d) {
+  const pct = (up, down) => up + down ? Math.round(100 * up / (up + down)) + '% liked' : 'no votes';
+  const totalVotes = d.ratings.reduce((n, r) => n + r.up + r.down, 0);
+  const newVotes = d.ratings.reduce((n, r) => n + r.day, 0);
+  const owedCost = money(d.owed / 1e6 * AZURE_USD_PER_MILLION * 100);
+  const lines = d.ratings.map(r => `- ${voiceName(r.voice)} (${voiceLanguage(r.voice)}): ${r.up} like, ${r.down} dislike, ` +
+    `${pct(r.up, r.down)}${r.day ? `, ${r.day} new today` : ''}`);
+  const day = new Date().toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'America/New_York' });
+  const text = `Read-Aloud premium voices, ${day}
+
+PURCHASES
+Last 24 hours: ${d.orders_day} ${d.orders_day === 1 ? 'purchase' : 'purchases'}, ${money(d.sales_day)} before tax and fees
+All time: ${d.orders_all} purchases, ${money(d.sales_all)}${d.refunds_all ? `, ${d.refunds_all} refunded` : ''}
+
+CHARACTERS
+Sold: ${num(d.sold)}
+Used: ${num(d.used)} (${num(d.used_day)} in the last 24 hours)
+Outstanding: ${num(d.owed)} (${hours(d.owed)})
+Cost to serve the outstanding characters: about ${owedCost} (Microsoft, at $${AZURE_USD_PER_MILLION} per million)
+
+RATINGS
+New in the last 24 hours: ${newVotes}. All time: ${totalVotes}.
+${lines.length ? lines.join('\n') : 'No ratings yet.'}
+
+Full details: ${env.WORKER_ORIGIN || ''}/admin`;
+  return send(env, env.REPORT_TO, `Read-Aloud premium report: ${d.orders_day} sold, ${newVotes} new ratings`, text);
+}
 export function adminPage(env, d) {
   const esc = v => String(v).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const card = (label, value, note = '') => `<div class="card"><span>${label}</span><b>${value}</b><small>${note}</small></div>`;

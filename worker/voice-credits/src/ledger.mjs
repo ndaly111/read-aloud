@@ -170,6 +170,24 @@ export async function rate(env, voice, who, score, source, country) {
     .bind(voice, who, score, source, country, now()).run();
 }
 
+// Figures for Nick's nightly email: last 24 hours and all time, live money only.
+export async function report(env) {
+  const t = now(), since = t - 86400, live = liveFlag(env);
+  const money = await env.DB.prepare(`SELECT
+      COUNT(*) AS orders_all, COUNT(refunded_at) AS refunds_all,
+      COALESCE(SUM(CASE WHEN refunded_at IS NULL THEN subtotal_cents END), 0) AS sales_all,
+      COALESCE(SUM(created_at >= ?2), 0) AS orders_day,
+      COALESCE(SUM(CASE WHEN created_at >= ?2 AND refunded_at IS NULL THEN subtotal_cents END), 0) AS sales_day,
+      COALESCE(SUM(chars), 0) AS sold, COALESCE(SUM(chars - remaining), 0) AS used,
+      COALESCE(SUM(CASE WHEN refunded_at IS NULL AND expires_at > ?3 THEN remaining END), 0) AS owed
+    FROM voice_batches WHERE livemode = ?1`).bind(live, since, t).first();
+  const usedDay = await env.DB.prepare(`SELECT COALESCE(SUM(s.chars), 0) AS chars FROM voice_spends s
+    JOIN voice_batches b ON b.session_id = s.batch_id WHERE s.created_at >= ? AND b.livemode = ?`).bind(since, live).first();
+  const ratings = await env.DB.prepare(`SELECT voice, SUM(score = 1) AS up, SUM(score = -1) AS down,
+      SUM(updated_at >= ?) AS day FROM voice_ratings GROUP BY voice ORDER BY COUNT(*) DESC, voice`).bind(since).all();
+  return { ...money, used_day: usedDay.chars, ratings: ratings.results };
+}
+
 export async function adminTotals(env) {
   const t = now(), live = liveFlag(env), d = new Date(t * 1000);
   const month = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1) / 1000;

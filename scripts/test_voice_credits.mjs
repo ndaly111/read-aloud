@@ -414,6 +414,30 @@ test('voice ratings: one changeable vote per voice per visitor, hashed, shown to
   assert.ok(page.text.includes('Voice ratings') && page.text.includes('hi-IN-Aarti') && page.text.includes('Sonia (Advanced)'));
 });
 
+test('nightly report emails Nick purchases, characters, outstanding cost and ratings', async () => {
+  const s = setup({ REPORT_TO: 'nick@example.com' });
+  await s.webhook(s.bought('a'));
+  await s.spend(await s.codeOf('a'), 5000, 'x');
+  await s.call('/rating', { body: { voice: 'hi-IN-AartiNeural', score: 1, source: 'reading' } });
+  await s.call('/rating', { body: { voice: 'ja-JP-Nanami:DragonHDLatestNeural', score: -1, source: 'unheard' } });
+  s.mail.length = 0;
+  await worker.scheduled({ cron: '* * * * *' }, s.env);
+  assert.equal(s.mail.length, 0, 'the minute job sends nothing');
+  await worker.scheduled({ cron: '5 2 * * *' }, s.env);
+  assert.equal(s.mail.length, 1);
+  const m = s.mail[0];
+  assert.equal(m.to, 'nick@example.com');
+  for (const want of ['1 purchase, $2.50', 'Sold: 55,000', 'Used: 5,000', 'Outstanding: 50,000', 'about $0.80',
+    'Aarti (Hindi): 1 like, 0 dislike, 100% liked', 'Nanami Advanced (Japanese): 0 like, 1 dislike, 0% liked', 'All time: 2.'])
+    assert.ok(m.text.includes(want), `report should include "${want}"
+${m.text}`);
+  const toml = fs.readFileSync(new URL('../worker/voice-credits/wrangler.toml', import.meta.url), 'utf8');
+  assert.ok(toml.includes('"5 2 * * *"'), 'the report cron is scheduled');
+  const auth = { authorization: 'Basic ' + btoa('nick:admin-key') };
+  assert.equal((await s.call('/admin/report', { body: {}, headers: auth })).status, 200);
+  assert.equal(s.mail.length, 2, 'admin can send one now');
+});
+
 test('browser calls are limited to the site', async () => {
   const s = setup();
   const pre = await s.call('/balance', { method: 'OPTIONS' });
