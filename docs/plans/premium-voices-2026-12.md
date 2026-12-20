@@ -131,5 +131,8 @@ each with a sample clip; check whether Azure speaking styles (e.g. cheerful) are
 - tts.env needs: AZURE_SPEECH_KEY, AZURE_SPEECH_REGION=eastus, VOICE_CREDITS_URL (Worker URL), VOICE_CREDITS_SERVER_KEY
   (= Worker SERVER_KEY). SDK via api/requirements-premium.txt (updater installs it on the mini PC; Render never).
 - Tests: api/selftest_premium.py (fakes; run in the WSL venv), --live does one real Sonia synthesis + writes a sample.
+- LIVE CHECK PASSED 12/19: real Sonia via Nick's Azure key (Nick listened, approved vs Hollie). AZURE_SPEECH_KEY +
+  REGION are in /home/ubuntu/tts.env; SDK 1.53.2 installed in the prod .venv. Nick to regenerate Key 1 after launch
+  (it was pasted in chat).
 - Still to build: client (voice menu premium section, code entry, balance, fallback + notices), sample clips, and
   the Azure catalog diff if the launch list grows.
