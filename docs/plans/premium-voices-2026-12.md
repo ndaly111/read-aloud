@@ -1,5 +1,31 @@
 # Premium voice credits — agreed plan (2026-12-18)
 
+## Deployment audit, December 20, 2026
+
+**The direct purchase page is live. The public voice menu is still in preview.**
+At audit time, main and the mini PC ran `fba5461`. The separate launch branch was at
+`a55e0c0`. The live Stripe session was expired and unpaid. There were no production orders,
+spends or outstanding holds. The historical implementation notes below describe earlier states.
+
+| Area | Evidence |
+| --- | --- |
+| Stripe | Charges and payouts enabled. Five active USD prices, quantities, exclusive tax settings and non-expiring product descriptions matched. All four webhook event types were enabled on the expected endpoint. |
+| Managed Payments | Enabled on the live session. Stripe shows eligibility and says status becomes active after the first transaction. Eligible refunds are automatic without an approval email. Confirm that preference and the product tax category before promotion. |
+| Cloudflare | Live Worker, five secret bindings, rate limits and one-minute cleanup schedule present. Remote D1 passed quick_check with the expected composite spend key and debit and reversal triggers. |
+| Email | Sending enabled, support reply routing enabled. A test reached an external inbox outside the verified recipient list and passed SPF, DKIM and DMARC. The billing API did not grant access to the subscription name. |
+| Reader and server | All 19 deployed samples and five related site files matched main. Azure and Edge catalog check passed. TTS reached the ledger and rejected the invalid test code. The local pause was clear. |
+| Open checks | Verify Azure S0, the budget alert and the rotation of exposed Key 1. Confirm a genuine customer's purchase, webhook, email, recovery, playback, balance and refund handling. The expired live checkout did not test fulfillment. |
+
+Two prior Stripe test purchase/refund pairs were replayed in memory with mail captured locally.
+The follow-up fixes suppress an incorrect ready email after an earlier reversal, explain reversed
+orders on the return page and let a code holder reach paid voices before the announcement.
+They are local changes. The public site and Worker need separate deployments.
+
+Before the layout change, local verification passed 19 Worker tests and 41 browser checks. A temporary build combining the
+launch changes with these fixes passed 42 checks, including the announcement link.
+When combining the branches, keep the latest reader changes and use a fresh script version
+after `20261220b` for paid-voices.js. Update the announcement date if launch moves.
+
 ## What readers get
 Prepaid characters on Microsoft's paid Azure voices. The launch catalog was narrowed to 19 voices on 12/19.
 - 14 standard voices: Sonia, Libby, Ryan, Thomas (UK), Davis, Jane, Jason, Nancy, Sara (US), Denise, Henri (FR),
@@ -148,8 +174,14 @@ The curated list above supersedes the original full catalog proposal. Each voice
     refunds, fallback, CJK x2, HD x1.5).
 - SAMPLE CLIPS DONE 12/19: api/make_premium_samples.py (run in WSL: source tts.env, prod venv python) made a
   14-20s clip per voice (19 clips, ~1.9MB, ~6.4k chars billed) in audio/samples/ + samples.js (id -> file).
-  Reader: "Hear <voice>" button at the start of the balance line. Buying page: "Hear the voices" section,
-  Premium and Advanced Premium rows. Re-run the script (skips existing clips) after adding voices.
+  The reader has a "Hear <voice>" button at the start of the balance line. After adding voices,
+  rerun the sample script (it skips existing clips), then run `node scripts/make_voice_waveforms.mjs`
+  with ffmpeg on PATH. Update the version strings for samples.js and waveforms.js.
+- On 12/20 the local buying page gained one sample player, a tier selector that updates listening
+  estimates, one checkout button for all five packs, and code access at the top. Include
+  premium-voices.css and audio/samples/waveforms.js when publishing. All 19 Worker tests and
+  58 browser checks passed locally with simulated checkout and email recovery. Playback started
+  for all 19 full-length clips in Edge.
 
 ## Built 12/19, reader side (branch voice-credits, not deployed)
 - paid-voices.js (loaded before readaloud.js): reads GET /api/premium/voices from the primary only, adds a
@@ -180,7 +212,7 @@ The curated list above supersedes the original full catalog proposal. Each voice
   (LAUNCHED=true, "Sonia is back" note, Latest-updates entry; fix the entry's date to launch day).
 - Before enabling S0, switch tts.env to a fresh alternate key, verify it, and regenerate exposed Azure Key 1.
   Follow [Microsoft's key rotation guidance](https://learn.microsoft.com/azure/ai-services/rotate-keys).
-- The launch branch predates the audit. Keep the audited scripts, bump both reader script versions beyond
-  20261219d, remove the purchase page's prelaunch noindex tag if it should be indexed, and check the launch date.
+- The prepared launch branch includes the first audit, new reader script versions, a sitemap entry and
+  removal of the purchase page's prelaunch noindex tag. Incorporate the follow-up fixes above as well.
 - The go-live check opens and expires an unpaid session. Verify real webhook delivery, purchase and recovery
   emails to an external inbox, playback, and a refund before announcing availability.

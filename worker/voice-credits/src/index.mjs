@@ -85,7 +85,8 @@ async function webhook(request, env) {
       object.metadata?.kind === 'voice_credits' && object.payment_status === 'paid') {
     if (ledger.liveFlag(env) && !env.MAIL) return fail('mail_unavailable', 503);
     const order = await ledger.recordPurchase(env, object);
-    if (!order.emailed_at) {   // a failed send throws, and Stripe's retry tries again
+    // Refunds and disputes can precede fulfillment or a retry after a mail failure.
+    if (!order.refunded_at && !order.emailed_at) {
       if (env.MAIL) await sendPurchase(env, order);
       else console.warn('No MAIL binding: code for ' + order.order_no + ' was not emailed');
       await ledger.markEmailed(env, order.session_id);
@@ -101,7 +102,8 @@ async function order(env, url) {
   if (!o || o.livemode !== ledger.liveFlag(env)) return json({ ready: false });
   // The link stays in browser history, so it only reveals the code for the first hour.
   const moved = o.origin.startsWith('move:') && o.created_at <= o.code_created;
-  const reveal = !o.refunded_at && !moved && ledger.now() - o.created_at < 3600;
+  if (o.refunded_at) return json({ ready: true, reversed: true, code: null, order_no: o.order_no, chars: 0 });
+  const reveal = !moved && ledger.now() - o.created_at < 3600;
   return json({ ready: true, code: reveal ? o.code : null, order_no: o.order_no, chars: o.chars });
 }
 

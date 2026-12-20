@@ -25,7 +25,10 @@
     const rest = location.search.replace(/[?&]paidvoices=[01]/, '').replace(/^&/, '?');
     try { history.replaceState(null, '', location.pathname + (rest === '?' ? '' : rest) + location.hash); } catch (_) {}
   })();
-  const wanted = LAUNCHED || get(PREVIEW_KEY) === '1';
+  // Someone who bought via the direct link needs the menu even before the
+  // public announcement. The server still validates every spend.
+  const code = () => (get(CODE_KEY) || '').trim() || null;
+  const wanted = LAUNCHED || get(PREVIEW_KEY) === '1' || !!code();
 
   let catalog = {};          // azure id -> {name, gender, locale, tier, rate}
   let available = false;
@@ -34,8 +37,6 @@
   let balanceCode = null;
   let checkedAt = 0;
   let lineArgs = null;
-
-  const code = () => (get(CODE_KEY) || '').trim() || null;
 
   // Same rule as the voice server's billable_chars: Azure bills CJK (and, to be safe, kana,
   // Hangul and full-width forms) as two characters.

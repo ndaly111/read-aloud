@@ -40,6 +40,7 @@ class Fake:
         self.plan = timed_plan or []   # per paid call: status or None(=ok)
         self.paid_calls = 0
         self.balance_calls = 0
+        self.checkout_success = False
 
 fake = Fake()
 CORS = {"Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "*",
@@ -50,6 +51,24 @@ def handle(route):
     u = req.url
     if req.method == "OPTIONS":
         return route.fulfill(status=204, headers=CORS, body="")
+    if "voice-credits" in u and u.endswith("/checkout"):
+        fake.checkout = req.post_data_json
+        if fake.checkout_success:
+            return route.fulfill(status=200, headers=CORS, content_type="application/json",
+                                 body=json.dumps({"session": "cs_test_ok", "url": base + "mock-checkout"}))
+        return route.fulfill(status=503, headers=CORS, content_type="application/json", body='{"error":"off"}')
+    if u == base + "mock-checkout":
+        return route.fulfill(status=200, content_type="text/html",
+                             body='<a href="/premium-voices.html?session_id=cs_test_ok">Return to reader</a>')
+    if "voice-credits" in u and u.endswith("/forgot"):
+        fake.recovery = req.post_data_json
+        return route.fulfill(status=200, headers=CORS, content_type="application/json", body='{"ok":true}')
+    if "voice-credits" in u and "/order?session_id=" in u:
+        reversed_order = u.endswith("cs_test_reversed")
+        return route.fulfill(status=200, headers=CORS, content_type="application/json",
+                             body=json.dumps({"ready": True, "reversed": reversed_order,
+                                              "order_no": "RA-TEST01", "chars": 0 if reversed_order else 55000,
+                                              "code": None if reversed_order else "TEST-CODE-1234"}))
     if "voice-credits" in u and u.endswith("/balance"):
         fake.balance_calls += 1
         code = json.loads(req.post_data or "{}").get("code")
@@ -256,16 +275,93 @@ with sync_playwright() as p:
     pick(page, "paid:en-GB-SoniaNeural")
     check("switching voice stops sample", "Hear Sonia" in page.locator("#paidLine .paid-sample").text_content())
 
-    # 11. Buying page lists all samples.
+    # 11. Browse both tiers with a single player. Keep the selected pack across tier changes.
+    page.evaluate("localStorage.clear()")
     page.goto(base + "premium-voices.html")
-    page.wait_for_timeout(500)
-    prem = page.locator("#pvVoicesPremium button").all_text_contents()
-    adv = page.locator("#pvVoicesAdvanced button").all_text_contents()
-    check("buying page: 14 premium + 5 advanced", len(prem) == 14 and len(adv) == 5 and page.is_visible("#pvHear"), f"{len(prem)} {len(adv)}")
-    check("buying page labels", "▶ Sonia (UK)" in prem and "▶ Sonia Advanced (UK)" in adv and "▶ Denise (French)" in prem, f"{prem[:3]} {adv[:2]}")
-    page.locator("#pvVoicesPremium button").first.click()
-    page.wait_for_timeout(500)
-    check("buying page sample toggles", page.locator("#pvVoicesPremium button").first.text_content() == "■ Stop")
+    page.wait_for_selector("#pvHear")
+    choices = page.locator("#pv-voices option")
+    prem = choices.all_text_contents()
+    check("buying page labels", "Sonia · English (UK)" in prem and "Denise · French" in prem)
+    check("Premium pack estimates", page.locator(".time").all_text_contents() ==
+          ["≈ 1 hr", "≈ 3 hr", "≈ 7 hr", "≈ 15 hr", "≈ 40 hr"])
+    page.click("#pv-play")
+    page.wait_for_selector("#pv-wave .past")
+    check("sample plays", page.get_attribute("#pv-play", "aria-label") == "Pause Sonia")
+    page.click("#pv-play")
+    page.wait_for_selector('[aria-label="Play Sonia"]')
+    page.click("#pv-next")
+    check("next voice", page.text_content("#pv-name") == "Libby")
+    page.click("#pv-prev")
+    page.click("#pv-play")
+    page.check('[data-pack="385k"]')
+    page.click("#pv-advanced")
+    adv = choices.all_text_contents()
+    check("buying page: 14 premium + 5 advanced", len(prem) == 14 and len(adv) == 5)
+    check("tier keeps Sonia, stops playback and changes clip",
+          page.get_attribute("#pv-play", "aria-label") == "Play Sonia" and
+          "sonia-dragon" in page.input_value("#pv-voices"))
+    page.select_option("#pv-voices", label="Ava · English (US)")
+    check("voice dropdown", page.text_content("#pv-name") == "Ava")
+    check("Advanced pack estimates", page.locator(".time").all_text_contents() ==
+          ["≈ 40 min", "≈ 2 hr", "≈ 4 hr 40 min", "≈ 10 hr", "≈ 26 hr 40 min"])
+    check("pack stays selected", page.text_content("#pvCta") == "Continue with $10" and
+          page.is_checked('[data-pack="385k"]'))
+    for width in (320, 390, 740, 1280):
+        page.set_viewport_size({"width": width, "height": 800})
+        samples = page.locator("#pvHear").bounding_box()
+        packs = page.locator("#pvBuyTitle").bounding_box()
+        check(f"responsive layout at {width}px", page.evaluate("document.body.scrollWidth <= innerWidth") and
+              (packs["y"] > samples["y"] + samples["height"] if width < 740 else packs["x"] > samples["x"] + samples["width"]))
+    page.click("#pvBuy")
+    page.wait_for_selector("#pvBuy:enabled")
+    check("checkout uses selected pack and handles unavailability", fake.checkout == {"pack": "385k"} and
+          "not on sale" in page.text_content("#pvCheckoutStatus"))
+
+    # 12. Exercise code recovery and a top-up without sending email or opening Stripe.
+    fake.reset(balance=165000)
+    page.evaluate("""window.turnstile = {
+        render: () => "widget", getResponse: () => "test-token", reset: () => {}
+    }""")
+    page.click("#pvAccess")
+    page.click("#pvForgot summary")
+    page.fill("#pvEmail", "reader@example.com")
+    page.click("#pvForgotForm button")
+    page.wait_for_function("document.getElementById('pvForgotStatus').textContent.includes('sent')")
+    check("recovery submits verified email", fake.recovery == {"email": "reader@example.com", "turnstile": "test-token"})
+    page.fill("#pvCodeInput", "test-code-1234")
+    page.click("#pvCodeForm button")
+    page.wait_for_function("document.getElementById('pvBalance').textContent.includes('165')")
+    check("saved code and Advanced balance", "2 hr" in page.text_content("#pvBalance") and
+          page.text_content("#pvCta") == "Add $10" and not page.is_visible("#pvEnter"))
+    page.click("#pv-standard")
+    check("balance updates for Premium", "3 hr" in page.text_content("#pvBalance"))
+    page.click("#pvBuy")
+    page.wait_for_selector("#pvBuy:enabled")
+    check("top-up sends saved code", fake.checkout == {"pack": "385k", "code": "TEST-CODE-1234"})
+    page.once("dialog", lambda d: d.accept())
+    page.click("#pvForget")
+    check("forget removes saved code", not page.is_visible("#pvMine") and not page.evaluate("localStorage.getItem('ra_voice_code')"))
+
+    # A direct checkout can precede the public announcement.
+    page.evaluate("localStorage.clear(); localStorage.setItem('ra_voice_order', 'cs_test_reversed')")
+    page.goto(base + "premium-voices.html?session_id=cs_test_reversed")
+    page.wait_for_function("document.getElementById('pvStatus').textContent.includes('refunded or disputed')")
+    check("reversed order explains the reversal and saves no code",
+          not page.evaluate("localStorage.getItem('ra_voice_code')") and not page.is_visible("#pvMine"))
+    fake.reset(balance=55000)
+    fake.checkout_success = True
+    page.click("#pvBuy")
+    page.wait_for_url(base + "mock-checkout")
+    check("checkout redirect remembers the order", fake.checkout == {"pack": "55k"} and
+          page.evaluate("localStorage.getItem('ra_voice_order')") == "cs_test_ok")
+    page.click("a")
+    page.wait_for_function("document.getElementById('pvStatus').textContent.includes('characters were added')")
+    check("checkout return saves the code and strips the session ID",
+          "session_id" not in page.url and page.evaluate("localStorage.getItem('ra_voice_code')") == "TEST-CODE-1234")
+    page.click('#pvMine a[href="/"]')
+    page.wait_for_function("[...document.getElementById('voice').options].some(o => o.value.startsWith('paid:'))")
+    check("a buyer can find paid voices without the preview flag",
+          not page.evaluate("localStorage.getItem('ra_paid_preview')") and "paid:en-GB-SoniaNeural" in options(page))
     browser.close()
 
 print(f"\n{sum(results)}/{len(results)} passed")

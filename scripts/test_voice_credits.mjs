@@ -232,6 +232,30 @@ test('refunds remove what is left, in either order of arrival', async () => {
   assert.equal((await s.balance(reversed)).chars, 0);
 });
 
+test('a reversal before checkout or an email retry never promises usable credits', async () => {
+  for (const type of ['refund', 'dispute']) {
+    const s = setup();
+    await s.webhook(s.bought('original'));
+    const code = await s.codeOf('original');
+    const topUp = s.bought('extra', { codeId: s.db.prepare('SELECT id FROM voice_codes').get().id });
+    const send = s.env.MAIL.send;
+    if (type === 'dispute') {
+      s.env.MAIL.send = async () => { throw new Error('simulated delivery failure'); };
+      assert.equal((await s.webhook(topUp)).status, 500);
+      s.env.MAIL.send = send;
+    }
+    await s.webhook(s[type]('extra'));
+    assert.equal((await s.webhook(topUp)).status, 200);
+    assert.equal((await s.webhook(topUp)).status, 200);
+    assert.equal(s.mail.length, 1, 'only the original purchase sent email');
+    const result = (await s.call('/order?session_id=cs_test_extra', { method: 'GET' })).data;
+    assert.equal(result.reversed, true);
+    assert.equal(result.code, null);
+    assert.equal(result.chars, 0);
+    assert.equal((await s.balance(code)).chars, 55000);
+  }
+});
+
 test('a chargeback removes the credits like a refund', async () => {
   const s = setup();
   await s.webhook(s.bought('a'));

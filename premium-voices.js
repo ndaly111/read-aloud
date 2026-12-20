@@ -19,33 +19,73 @@
     return Object.assign(await r.json(), { status: r.status });
   }
 
-  function hours(chars) {
-    const h = Math.round(chars / CHARS_PER_HOUR * 10) / 10;
-    return 'about ' + h + (h === 1 ? ' hour' : ' hours') + ' at 1x speed';
+  const packs = [...document.querySelectorAll('[data-pack]')];
+  const selectedPack = () => packs.find(input => input.checked);
+  let advanced = false;
+  let remaining = null;
+
+  function listeningTime(chars) {
+    const minutes = Math.round(chars / CHARS_PER_HOUR * 60 / (advanced ? 1.5 : 1));
+    const hr = Math.floor(minutes / 60), min = minutes % 60;
+    return [hr && hr + ' hr', min && min + ' min'].filter(Boolean).join(' ') || 'under 1 min';
   }
 
-  async function showBalance() {
-    $('pvMine').hidden = !code;
-    $('pvEnter').hidden = !!code;
-    $('pvBuyTitle').textContent = code ? 'Add more time to your code' : 'Buy listening time';
-    if (!code) {
-      $('pvCode').textContent = '';
-      $('pvBalance').textContent = '';
-      return;
+  function updateEstimates() {
+    const tier = advanced ? 'Advanced Premium' : 'Premium';
+    $('pv-estimate').textContent = 'Estimates for ' + tier + ' at normal speed.';
+    for (const input of packs) {
+      input.closest('label').querySelector('.time').textContent = '≈ ' + listeningTime(input.dataset.chars);
     }
-    $('pvCode').textContent = code;
+    if (remaining > 0) {
+      $('pvBalance').textContent = remaining.toLocaleString() + ' characters left · ' +
+        listeningTime(remaining) + ' estimated with ' + tier + ' at 1×';
+    }
+  }
+
+  function updatePurchase() {
+    const price = (selectedPack().dataset.cents / 100).toFixed(2).replace(/\.00$/, '');
+    $('pvBuyTitle').textContent = code ? 'Top up your code' : 'Choose your pack';
+    $('pvCta').textContent = (code ? 'Add $' : 'Continue with $') + price;
+    $('pvCheckoutStatus').textContent = '';
+  }
+  $('pvPacks').addEventListener('change', updatePurchase);
+
+  function toggleAccess(open) {
+    $('pvEnter').hidden = !open;
+    $('pvAccess').setAttribute('aria-expanded', String(open));
+    if (!open) return;
+    if (code) $('pvForgot').open = true;
+    renderChallenge();
+    $(code ? 'pvEmail' : 'pvCodeInput').focus();
+  }
+  $('pvAccess').addEventListener('click', () => toggleAccess($('pvEnter').hidden));
+
+  async function showBalance() {
+    remaining = null;
+    toggleAccess(false);
+    $('pvMine').hidden = !code;
+    $('pvAccess').textContent = code ? 'Recover a code' : 'Use a code';
+    $('pvCodeForm').hidden = !!code;
+    $('pvForgot').open = false;
+    $('pvForgotStatus').textContent = '';
+    $('pvEmail').value = '';
+    updatePurchase();
+    $('pvCode').textContent = code || '';
     const line = $('pvBalance');
-    line.textContent = 'Checking your balance…';
-    line.className = '';
+    line.textContent = code ? 'Checking your balance…' : '';
+    if (!code) return;
+    const requestedCode = code;
     try {
-      const b = await api('/balance', { code: code });
-      if (b.status === 404) line.textContent = 'This code no longer works. Choose “Forget this code”, or use “Forgot your code?” below to get your current one.';
+      const b = await api('/balance', { code });
+      if (code !== requestedCode) return;
+      if (b.status === 404) line.textContent = 'This code no longer works. Forget it on this device or choose “Recover a code” above.';
       else if (!b.ok) line.textContent = TROUBLE;
       else if (!b.chars) line.textContent = 'You have no credits left on this code.';
       else {
-        line.textContent = b.chars.toLocaleString() + ' characters left, ' + hours(b.chars) + '. Credits never expire.';
+        remaining = b.chars;
+        updateEstimates();
       }
-    } catch (_) { line.textContent = TROUBLE; }
+    } catch (_) { if (code === requestedCode) line.textContent = TROUBLE; }
   }
 
   function useCode(value) { code = value; set(KEY, value); return showBalance(); }
@@ -58,6 +98,12 @@
         const o = await api('/order?session_id=' + encodeURIComponent(session));
         if (o.ready) {
           try { sessionStorage.removeItem('ra_voice_return'); } catch (_) {}
+          if (o.reversed) {
+            if (get(ORDER_KEY) === session) set(ORDER_KEY, null);
+            say('Order ' + o.order_no + ' was refunded or disputed. The remaining credits from this order are no longer available.');
+            await showBalance();
+            return;
+          }
           // Only an order started here may change the saved code. Otherwise a link to someone
           // else's order could swap a reader's code, and their next top-up would go to it.
           if (o.code && o.code !== code && get(ORDER_KEY) !== session) {
@@ -74,26 +120,33 @@
     say('Your payment is still being confirmed. We will email your code as soon as it clears, or you can reload this page in a minute.');
   }
 
-  const buttons = [...document.querySelectorAll('[data-pack]')];
-  buttons.forEach(button => button.addEventListener('click', async () => {
-    buttons.forEach(b => { b.disabled = true; });
-    say('Opening the payment page…');
+  function setBusy(busy) {
+    $('pvBuy').disabled = $('pvPacks').disabled = busy;
+  }
+  $('pvBuy').addEventListener('click', async () => {
+    const pack = selectedPack().dataset.pack;
+    const status = $('pvCheckoutStatus');
+    setBusy(true);
+    status.textContent = 'Opening the payment page…';
     try {
-      const r = await api('/checkout', { pack: button.dataset.pack, code: code || undefined });
+      const r = await api('/checkout', { pack, code: code || undefined });
       if (r.url) { set(ORDER_KEY, r.session); location.href = r.url; return; }
-      say(r.status === 404 ? 'The code saved in this browser no longer works. Choose “Forget this code on this device”, then try again.'
-        : r.error === 'off' ? 'Premium voices are not on sale right now.' : TROUBLE);
-    } catch (_) { say(TROUBLE); }
-    buttons.forEach(b => { b.disabled = false; });
-  }));
-  // Coming back with the browser's Back button can restore the page with the buttons still off.
+      status.textContent = r.status === 404 ? 'The saved code no longer works. Forget it on this device, then try again.'
+        : r.error === 'off' ? 'Premium voices are not on sale right now.' : TROUBLE;
+    } catch (_) { status.textContent = TROUBLE; }
+    setBusy(false);
+  });
+  // A restored page may still have checkout disabled or an out-of-date code.
   function syncSavedCode() {
     code = get(KEY);
     say('');
     showBalance();
   }
   window.addEventListener('storage', e => { if (!e.key || e.key === KEY) syncSavedCode(); });
-  window.addEventListener('pageshow', e => { if (e.persisted) { buttons.forEach(b => { b.disabled = false; }); syncSavedCode(); } });
+  window.addEventListener('pageshow', e => {
+    if (e.persisted) { setBusy(false); syncSavedCode(); }
+    else updatePurchase();
+  });
 
   $('pvCopy').addEventListener('click', async () => {
     try { await navigator.clipboard.writeText(code); $('pvCopy').textContent = 'Copied'; }
@@ -120,11 +173,14 @@
   });
 
   let widget;
-  window.pvTurnstileReady = () => {
+  function renderChallenge() {
+    if (!window.turnstile?.render || widget !== undefined || !$('pvForgot').open || $('pvEnter').hidden) return;
     // Sitekey must match index.html and contact.html. The other is Cloudflare's always-pass test key.
-    widget = window.turnstile.render('#pvTurnstile', { theme: 'light',
+    widget = window.turnstile.render('#pvTurnstile', { theme: 'light', size: 'compact',
       sitekey: LOCAL ? '1x00000000000000000000AA' : '0x4AAAAAAE2HHCDel9zufmUg' });
-  };
+  }
+  window.pvTurnstileReady = renderChallenge;
+  $('pvForgot').addEventListener('toggle', renderChallenge);
   $('pvForgotForm').addEventListener('submit', async e => {
     e.preventDefault();
     const out = $('pvForgotStatus');
@@ -139,42 +195,99 @@
     window.turnstile.reset(widget);
   });
 
-  // Sample clip per voice (audio/samples/samples.js, made by api/make_premium_samples.py).
+  setBusy(false);
+
+  // One shared player for the full-length files in audio/samples/samples.js.
   (function samples() {
-    const list = Object.entries(window.RA_VOICE_SAMPLES || {});
-    if (!list.length) return;
-    const REGION = { 'en-GB': 'UK', 'en-US': 'US', 'fr-FR': 'French', 'de-DE': 'German', 'it-IT': 'Italian' };
-    let audio = null, current = null;
-    const stop = () => {
-      if (audio) audio.pause();
-      if (current) { current.setAttribute('aria-pressed', 'false'); current.textContent = current.dataset.label; }
-      audio = current = null;
-    };
-    for (const [id, file] of list) {
-      const hd = id.includes(':');
-      const m = id.split(':')[0].match(/^([a-z]{2}-[A-Z]{2})-(.+?)(Neural)?$/);
-      if (!m) continue;
-      const label = '▶ ' + m[2] + (hd ? ' Advanced' : '') + ' (' + (REGION[m[1]] || m[1]) + ')';
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.className = 'note-btn';
-      b.dataset.label = label;
-      b.textContent = label;
-      b.setAttribute('aria-pressed', 'false');
-      b.addEventListener('click', () => {
-        const again = current === b;
-        stop();
-        if (again) return;
-        audio = new Audio(file);
-        current = b;
-        b.setAttribute('aria-pressed', 'true');
-        b.textContent = '■ Stop';
-        const mine = audio;
-        audio.onended = audio.onerror = () => { if (audio === mine) stop(); };
-        audio.play().catch(() => { if (audio === mine) stop(); });
-      });
-      $(hd ? 'pvVoicesAdvanced' : 'pvVoicesPremium').appendChild(b);
+    const languages = { 'en-GB': 'English (UK)', 'en-US': 'English (US)', 'fr-FR': 'French', 'de-DE': 'German', 'it-IT': 'Italian' };
+    const voices = [];
+    for (const [id, file] of Object.entries(window.RA_VOICE_SAMPLES || {})) {
+      const match = id.split(':')[0].match(/^([a-z]{2}-[A-Z]{2})-(.+?)(Neural)?$/);
+      if (match) voices.push({ file, name: match[2], lang: languages[match[1]] || match[1], hd: id.includes(':') });
     }
+    if (!voices.length) return;
+    const count = voices.filter(v => v.hd).length;
+    $('pv-total').textContent = voices.length;
+    $('pv-standardCount').textContent = voices.length - count;
+    $('pv-advancedCount').textContent = count;
+    $('pv-advanced').hidden = !count;
+    const audio = new Audio();
+    audio.preload = 'metadata';
+    const select = $('pv-voices'), wave = $('pv-wave');
+    let voice;
+
+    function clock(seconds) {
+      return Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
+    }
+    function progress() {
+      const total = Number.isFinite(audio.duration) ? clock(Math.round(audio.duration)) : '–:––';
+      $('pv-duration').textContent = clock(Math.floor(audio.currentTime)) + ' / ' + total;
+      const played = audio.currentTime / audio.duration * wave.childElementCount;
+      Array.from(wave.children).forEach((bar, i) => bar.classList.toggle('past', i < played));
+    }
+    function playerState() {
+      $('pv-glyph').setAttribute('d', audio.paused ? 'M6 3L21 12L6 21Z' : 'M5 4h5v16H5ZM14 4h5v16h-5Z');
+      $('pv-play').setAttribute('aria-label', (audio.paused ? 'Play ' : 'Pause ') + voice.name);
+      $('pv-playing').textContent = audio.error ? 'Audio unavailable' : audio.paused ? 'Free sample' : 'Playing sample';
+    }
+    audio.ontimeupdate = audio.ondurationchange = progress;
+    audio.onplay = audio.onpause = audio.onerror = playerState;
+    audio.onended = () => { audio.currentTime = 0; playerState(); };
+    $('pv-play').onclick = () => {
+      if (!audio.paused) return audio.pause();
+      if (audio.error) audio.load();
+      audio.play().catch(err => {
+        if (err.name !== 'AbortError') $('pv-playing').textContent = 'Audio unavailable';
+      });
+    };
+    function chooseVoice() {
+      audio.pause();
+      voice = voices.find(v => v.file === select.value);
+      audio.src = voice.file;
+      $('pv-name').textContent = voice.name;
+      $('pv-lang').textContent = voice.lang;
+      const bars = window.RA_VOICE_WAVES?.[voice.file] || Array(72).fill(4);
+      wave.replaceChildren(...bars.map(height => {
+        const bar = document.createElement('b');
+        bar.style.height = height + '%';
+        return bar;
+      }));
+      playerState();
+      progress();
+    }
+    function chooseTier(hd) {
+      if (voice && advanced === hd) return;
+      advanced = hd;
+      $('pv-standard').setAttribute('aria-pressed', String(!hd));
+      $('pv-advanced').setAttribute('aria-pressed', String(hd));
+      $('pv-rate').textContent = hd
+        ? 'Advanced Premium uses 1.5× the credits. The time estimates reflect that rate.'
+        : 'Advanced Premium voices use 1.5× the credits. You can switch voices anytime.';
+      select.replaceChildren();
+      const groups = new Map();
+      for (const v of voices.filter(v => v.hd === hd)) {
+        if (!groups.has(v.lang)) {
+          const group = document.createElement('optgroup');
+          group.label = v.lang;
+          groups.set(v.lang, group);
+          select.append(group);
+        }
+        groups.get(v.lang).append(new Option(v.name + ' · ' + v.lang, v.file, false, v.name === voice?.name));
+      }
+      if (select.selectedIndex < 0) select.selectedIndex = 0;
+      chooseVoice();
+      updateEstimates();
+    }
+    function step(by) {
+      select.selectedIndex = (select.selectedIndex + by + select.length) % select.length;
+      chooseVoice();
+    }
+    select.onchange = chooseVoice;
+    $('pv-prev').onclick = () => step(-1);
+    $('pv-next').onclick = () => step(1);
+    $('pv-standard').onclick = () => chooseTier(false);
+    $('pv-advanced').onclick = () => chooseTier(true);
+    chooseTier(count === voices.length);
     $('pvHear').hidden = false;
   })();
 

@@ -19,132 +19,159 @@
     })();
   </script>
   <link rel="stylesheet" href="/styles.css">
-  <script src="/nav-menu.js?v=20261016a" defer></script>
+  <link rel="stylesheet" href="/premium-voices.css?v=20261220c">
   <script src="/cookie-consent.js" defer></script>
-  <style>
-    .pv-packs { list-style: none; padding: 0; margin: 1.5rem 0; border-top: 1px solid var(--rule); }
-    .pv-packs li { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem 1.25rem; margin: 0; padding: .9rem 0; border-bottom: 1px solid var(--rule); }
-    .pv-packs li::before { content: none; }
-    .pv-price { font: 600 1.6rem/1 var(--font-display); min-width: 5.5rem; }
-    .pv-what { flex: 1 1 13rem; }
-    .pv-what small { display: block; color: var(--ink-faded); }
-    .pv-packs .note-btn, .pv-row .note-btn { margin: 0; }
-    .note-btn:disabled { opacity: .55; cursor: default; }
-    .pv-box { background: var(--paper-bright); border: 1px solid var(--rule); border-left: 4px solid var(--vermilion); padding: 1rem 1.25rem; margin: 1.5rem 0; }
-    .pv-box[hidden] { display: none; }
-    .pv-box h2 { margin-top: 0; }
-    .pv-code { font: 700 1.25rem/1.3 var(--font-mono); overflow-wrap: anywhere; }
-    .pv-row { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; margin: .75rem 0; }
-    .pv-row input { flex: 1 1 14rem; width: auto; margin: 0; }
-    .pv-link { background: none; border: 0; padding: .4rem 0; font: inherit; color: var(--vermilion-dark); text-decoration: underline; text-transform: none; letter-spacing: normal; box-shadow: none; cursor: pointer; }
-    .pv-link:hover, .pv-link:active { background: none; box-shadow: none; transform: none; color: var(--vermilion); }
-    .pv-soon { color: #8a4b00; font-weight: 700; }
-    .pv-status:empty { display: none; }
-    .pv-voices { display: flex; flex-wrap: wrap; gap: .5rem; margin: .75rem 0 1.25rem; }
-    .pv-voices .note-btn { margin: 0; }
-    .pv-voices .note-btn[aria-pressed="true"] { background: var(--vermilion-dark); color: #fff; }
-    .pv-tier { margin: 1rem 0 0; font: 700 .8rem/1.4 var(--font-mono); letter-spacing: .06em; text-transform: uppercase; color: var(--ink-faded); }
-  </style>
 </head>
 
 <body>
-<header class="site-header">
-  <div class="nav-container">
-    <a class="logo" href="/index.html">Read‑Aloud</a>
-    <nav class="site-nav" aria-label="Primary">
-      <a href="/index.html">Home</a>
+<div id="ra-layout">
+ <div class="wrap">
+  <header class="bar">
+   <a class="logo" href="/"><svg aria-hidden="true" width="27" height="28" viewBox="0 0 28 28" fill="none" stroke="var(--red)" stroke-width="3.2" stroke-linecap="round"><path d="M2 12v5m6-10v14m6-18v22m6-16v10m6-7v4"/></svg>Read-Aloud</a>
+   <button class="link" id="pvAccess" aria-expanded="false" aria-controls="pvEnter">Use a code</button>
+  </header>
+  <main>
+    <noscript>Enable JavaScript to play samples, use a code or buy credits.</noscript>
+    <p class="info status" id="pvStatus" role="status"></p>
+    <section class="info" id="pvMine" aria-label="Your credits" hidden>
+      <div class="flex">
+        <strong id="pvBalance" role="status"></strong>
+        <a href="/">Open the reader →</a>
+      </div>
+      <div class="actions">
+        <code id="pvCode"></code>
+        <button class="link" id="pvCopy">Copy code</button>
+        <button class="link" id="pvForget">Forget this code on this device</button>
+      </div>
+      <p>Choose a Premium voice in the reader. To listen on another device, enter this code there. Anyone with the code can use your credits.</p>
+    </section>
+    <section class="info" id="pvEnter" aria-label="Use or recover a code" hidden>
+      <form id="pvCodeForm">
+        <label for="pvCodeInput">Enter your code</label>
+        <div class="actions">
+          <input id="pvCodeInput" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-XXXX-XXXX" required>
+          <button type="submit">Use this code</button>
+        </div>
+      </form>
+      <details id="pvForgot">
+        <summary>Forgot your code?</summary>
+        <form id="pvForgotForm">
+          <label for="pvEmail">The email you used to pay</label>
+          <div class="actions">
+            <input id="pvEmail" type="email" autocomplete="email" required>
+            <button type="submit">Email my codes</button>
+          </div>
+          <div id="pvTurnstile"></div>
+          <p class="status" id="pvForgotStatus" role="status"></p>
+        </form>
+      </details>
+    </section>
+
+    <div class="intro">
+      <h1>Premium <em>voices</em></h1>
+      <p>Packs start at $2.50 and cover all <span id="pv-total">19</span> voices.<br class="optional"> No subscription. Your credits never expire.</p>
+      <svg class="art" viewBox="0 0 210 124" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="106" cy="60" r="51" fill="var(--gold)" stroke="none"/>
+        <g transform="rotate(12 107 57)">
+          <rect x="85" y="10" width="42" height="72" rx="20" fill="var(--sheet)" stroke-width="3.5"/>
+          <path d="M77 51v11a29 29 0 0 0 58 0V51m-32 41v16m6-16v16M84 111q21-6 44 0v4H84z" fill="var(--ink)" fill-opacity=".06" stroke-width="3.5"/>
+          <path d="M86 27h13m14 0h13M85 35h14m14 0h14m-42 8h14m14 0h14M85 51h14m14 0h14M85 59h14m14 0h14M88 67h36m-31 7h26" stroke-width="3.7"/>
+          <path d="M99 15v5m7-7v7m7-5v5"/>
+        </g>
+        <path d="M5 56v8m7-16v24m7-20v16m7-31v46m7-35v24m7-17v10m7-23v36m7-27v18m7-12v6m86-6v6m7-12v18m7-28v38m7-25v12m7-22v32m7-41v50m7-34v18m7-22v26m7-16v6" stroke="var(--red)" stroke-width="3.5"/>
+      </svg>
+    </div>
+    <div class="columns">
+      <section id="pvHear" aria-label="Voice samples" hidden>
+        <h2>Hear the voices</h2>
+        <div class="switch" aria-label="Voice tier" role="group">
+          <button aria-pressed="true" id="pv-standard">Premium <span class="optional">· <span id="pv-standardCount">14</span></span></button>
+          <button aria-pressed="false" id="pv-advanced">Advanced Premium <span class="optional">· <span id="pv-advancedCount">5</span></span></button>
+        </div>
+        <div class="player">
+          <div class="flex">
+            <button class="play" aria-label="Play Sonia" id="pv-play"><svg width="23" height="23" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path id="pv-glyph" d="M6 3L21 12L6 21Z"/></svg></button>
+            <div class="who" aria-live="polite"><strong id="pv-name">Sonia</strong><span id="pv-lang">English (UK)</span></div>
+            <button class="arrow" id="pv-prev" aria-label="Previous voice"><svg width="21" height="21" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2"><path d="M15 5l-7 7 7 7"/></svg></button>
+            <button class="arrow" id="pv-next" aria-label="Next voice"><svg width="21" height="21" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2"><path d="M9 5l7 7-7 7"/></svg></button>
+          </div>
+          <div class="wave" id="pv-wave" aria-hidden="true"></div>
+          <div class="flex stamp"><span id="pv-playing" role="status">Free sample</span><span id="pv-duration"></span></div>
+        </div>
+        <div class="select"><select id="pv-voices" aria-label="Choose a voice"></select><svg aria-hidden="true" width="15" height="10" viewBox="0 0 15 10"><path d="M1 1l6.5 7L14 1" fill="none" stroke="currentColor" stroke-width="2"/></svg></div>
+        <p class="estimate" id="pv-rate">Advanced Premium voices use 1.5× the credits. You can switch voices anytime.</p>
+      </section>
+      <section aria-label="Listening packs">
+        <h2 id="pvBuyTitle">Choose your pack</h2>
+        <div class="packline caps labels"><span>Price</span><span>Characters</span><span>Time at 1×</span></div>
+        <fieldset aria-label="Prepaid credits" id="pvPacks">
+          <label class="packline pack">
+            <span class="price"><input type="radio" name="pack" data-pack="55k" data-cents="250" data-chars="55000" checked><span aria-hidden="true">$2.50</span><span class="visually-hidden">$2.50</span></span>
+            <span>55,000<span class="visually-hidden"> characters</span></span>
+            <span class="time">≈ 1 hr</span>
+          </label>
+          <label class="packline pack">
+            <span class="price"><input type="radio" name="pack" data-pack="165k" data-cents="500" data-chars="165000"><span aria-hidden="true">$5</span><span class="visually-hidden">$5.00</span></span>
+            <span>165,000<span class="visually-hidden"> characters</span></span>
+            <span class="time">≈ 3 hr</span>
+          </label>
+          <label class="packline pack">
+            <span class="price"><input type="radio" name="pack" data-pack="385k" data-cents="1000" data-chars="385000"><span aria-hidden="true">$10</span><span class="visually-hidden">$10.00</span></span>
+            <span>385,000<span class="visually-hidden"> characters</span></span>
+            <span class="time">≈ 7 hr</span>
+          </label>
+          <label class="packline pack">
+            <span class="price"><input type="radio" name="pack" data-pack="825k" data-cents="2000" data-chars="825000"><span aria-hidden="true">$20</span><span class="visually-hidden">$20.00</span></span>
+            <span>825,000<span class="visually-hidden"> characters</span></span>
+            <span class="time">≈ 15 hr</span>
+          </label>
+          <label class="packline pack">
+            <span class="price"><input type="radio" name="pack" data-pack="2200k" data-cents="5000" data-chars="2200000"><span aria-hidden="true">$50</span><span class="visually-hidden">$50.00</span></span>
+            <span>2,200,000<span class="visually-hidden"> characters</span></span>
+            <span class="time">≈ 40 hr</span>
+          </label>
+        </fieldset>
+        <p class="estimate" id="pv-estimate" aria-live="polite">Estimates for Premium at normal speed.</p>
+        <button class="buy" id="pvBuy" disabled><span id="pvCta">Continue with $2.50</span><span aria-hidden="true">→</span></button>
+        <p class="fine">One-time payment via Stripe. Tax may apply.</p>
+        <p class="info status" id="pvCheckoutStatus" role="status"></p>
+      </section>
+    </div>
+
+    <div class="questions">
+      <details>
+        <summary>How do I use my credits?</summary>
+        <p>After payment, we email your code and save it in this browser. <a href="/">Open the reader</a> and choose any Premium or Advanced Premium voice. On another device, select “Use a code” above and enter your code. You don’t need an account. Free voices stay free.</p>
+      </details>
+      <details>
+        <summary>What counts toward my balance?</summary>
+        <p>We deduct credits as we prepare audio, including the next section and downloads. Advanced Premium uses 1.5 times the credits. Chinese, Japanese and Korean characters generally count double. An hour at 1× speed lasts about 40 minutes at 1.5× and costs the same.</p>
+        <p>You can replay or download the same sections with the same code and voice free for 24 hours. After that, generating them again uses credits. If a paid voice is unavailable or your credits run out mid-reading, a free voice takes over.</p>
+      </details>
+      <details>
+        <summary>Can I get a refund?</summary>
+        <p><a href="/contact.html">Contact us</a> with your order number within 14 days of purchase to request a refund for unused credits.</p>
+      </details>
+    </div>
+  </main>
+ </div>
+</div>
+
+<footer class="site-footer">
+  <div class="footer-container">
+    <nav aria-label="Primary">
+      <a href="/">Home</a>
       <a href="/guides.html">Guides</a>
       <a href="/help.html">Help</a>
       <a href="/recommendations.html">Resources</a>
     </nav>
-  </div>
-</header>
-
-<main>
-  <header class="page-head">
-    <p class="eyebrow"><span>Read‑Aloud</span><span class="sep">·</span><span>Premium voices</span></p>
-    <h1>Sonia is back, <em>and she brought friends.</em></h1>
-    <p class="lead">
-      Microsoft now charges for Sonia, Libby, Ryan, Thomas and several other voices. You can buy listening time for them here. There is no account and no subscription, and every other voice stays free.
-    </p>
-  </header>
-
-  <article class="content">
-    <p class="pv-status" id="pvStatus" role="status" aria-live="polite"></p>
-
-    <section class="pv-box" id="pvMine" aria-labelledby="pvMineTitle" hidden>
-      <h2 id="pvMineTitle">Your credits</h2>
-      <p id="pvBalance"></p>
-      <p>Your code: <span class="pv-code" id="pvCode"></span></p>
-      <div class="pv-row">
-        <button type="button" class="note-btn" id="pvCopy">Copy code</button>
-        <button type="button" class="pv-link" id="pvForget">Forget this code on this device</button>
-      </div>
-      <p>To listen on another device, open this page there and enter the code. Anyone who has it can use your credits.</p>
-    </section>
-
-    <section id="pvHear" aria-labelledby="pvHearTitle" hidden>
-      <h2 id="pvHearTitle">Hear the voices</h2>
-      <p class="pv-tier">Premium</p>
-      <div class="pv-voices" id="pvVoicesPremium"></div>
-      <p class="pv-tier">Advanced Premium <small>(uses 1.5 characters of credit per character)</small></p>
-      <div class="pv-voices" id="pvVoicesAdvanced"></div>
-    </section>
-
-    <h2 id="pvBuyTitle">Buy listening time</h2>
-    <ul class="pv-packs">
-      <li><span class="pv-price">$2.50</span><span class="pv-what">55,000 characters <small>about 1 hour at 1x speed</small></span><button type="button" class="note-btn" data-pack="55k" data-cents="250" data-chars="55000" aria-label="Buy 55,000 characters for $2.50">Buy</button></li>
-      <li><span class="pv-price">$5.00</span><span class="pv-what">165,000 characters <small>about 3 hours at 1x speed</small></span><button type="button" class="note-btn" data-pack="165k" data-cents="500" data-chars="165000" aria-label="Buy 165,000 characters for $5.00">Buy</button></li>
-      <li><span class="pv-price">$10.00</span><span class="pv-what">385,000 characters <small>about 7 hours at 1x speed</small></span><button type="button" class="note-btn" data-pack="385k" data-cents="1000" data-chars="385000" aria-label="Buy 385,000 characters for $10.00">Buy</button></li>
-      <li><span class="pv-price">$20.00</span><span class="pv-what">825,000 characters <small>about 15 hours at 1x speed</small></span><button type="button" class="note-btn" data-pack="825k" data-cents="2000" data-chars="825000" aria-label="Buy 825,000 characters for $20.00">Buy</button></li>
-      <li><span class="pv-price">$50.00</span><span class="pv-what">2,200,000 characters <small>about 40 hours at 1x speed</small></span><button type="button" class="note-btn" data-pack="2200k" data-cents="5000" data-chars="2200000" aria-label="Buy 2,200,000 characters for $50.00">Buy</button></li>
-    </ul>
-    <p>Tax is added at checkout where it applies. Payment is handled by Stripe.</p>
-
-    <h2>How it works</h2>
-    <ul>
-      <li>After you pay, you get a code. It is saved in this browser and emailed to you.</li>
-      <li>Time estimates are for Premium voices at normal speed. Advanced Premium uses 1.5 times the credits. Chinese, Japanese and Korean characters generally count double.</li>
-      <li>We deduct credits as we prepare audio, including the next section and downloads. Speed does not change the charge. An hour at 1x lasts about 40 minutes at 1.5x.</li>
-      <li>Replaying or downloading the same sections with the same voice and code is free for 24 hours. After that, generating them again uses credits.</li>
-      <li>Credits never expire.</li>
-      <li>You can get a refund for unused credits within 14 days. <a href="/contact.html">Contact us</a> with your order number.</li>
-      <li>If a paid voice is unavailable, or your time runs out mid-reading, the reading carries on in a free voice.</li>
-      <li>Full details are in our <a href="/terms.html">Terms</a> and <a href="/privacy.html">Privacy Policy</a>.</li>
-    </ul>
-
-    <div id="pvEnter">
-      <h2>Already have a code?</h2>
-      <form id="pvCodeForm">
-        <label for="pvCodeInput">Your code</label>
-        <div class="pv-row">
-          <input id="pvCodeInput" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-XXXX-XXXX" required>
-          <button type="submit" class="note-btn">Use this code</button>
-        </div>
-      </form>
-    </div>
-
-    <h2>Forgot your code?</h2>
-    <form id="pvForgotForm">
-      <label for="pvEmail">The email you used to pay</label>
-      <div class="pv-row">
-        <input id="pvEmail" type="email" autocomplete="email" required>
-        <button type="submit" class="note-btn">Email my codes</button>
-      </div>
-      <div id="pvTurnstile"></div>
-      <p class="pv-status" id="pvForgotStatus" role="status" aria-live="polite"></p>
-    </form>
-  </article>
-</main>
-
-<footer class="site-footer">
-  <div class="footer-container">
     <span>© 2026 Read‑Aloud</span> · <a href="/about.html">About</a> · <a href="/contact.html">Contact</a> · <a href="/privacy.html">Privacy</a> · <a href="/terms.html">Terms</a>
   </div>
 </footer>
 
 <script src="/audio/samples/samples.js?v=20261219a"></script>
-<script src="/premium-voices.js?v=20261219d"></script>
+<script src="/audio/samples/waveforms.js?v=20261220c"></script>
+<script src="/premium-voices.js?v=20261220c"></script>
 <script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=pvTurnstileReady" async defer></script>
 </body>
 </html>
