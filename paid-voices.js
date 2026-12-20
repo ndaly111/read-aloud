@@ -125,6 +125,36 @@
   }
   const minutes = (chars, speed) => chars / CHARS_PER_HOUR * 60 / speed;
 
+  // Sample clips (audio/samples, made once by api/make_premium_samples.py). Their own
+  // <audio>, so a sample never touches the reader's playback element.
+  let sample = null, sampleId = null;
+  function stopSample() {
+    if (sample) { sample.pause(); sample = null; }
+    sampleId = null;
+    render();
+  }
+  function sampleButton(id) {
+    const file = (window.RA_VOICE_SAMPLES || {})[id];
+    if (!file) return null;
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'paid-sample';
+    const playing = sampleId === id;
+    b.textContent = playing ? '■ Stop sample' : '▶ Hear ' + nameOf(id);
+    b.setAttribute('aria-pressed', playing ? 'true' : 'false');
+    b.onclick = () => {
+      if (sampleId === id) { stopSample(); return; }
+      if (sample) sample.pause();
+      sample = new Audio(file);
+      sampleId = id;
+      const mine = sample;
+      sample.onended = sample.onerror = () => { if (sample === mine) stopSample(); };
+      sample.play().catch(() => { if (sample === mine) stopSample(); });
+      render();
+    };
+    return b;
+  }
+
   function link(text) {
     const a = document.createElement('a');
     a.href = BUY_PAGE;
@@ -140,8 +170,12 @@
     const { value, text, speed } = lineArgs;
     const id = isPaid(value) ? value.slice(5) : null;
     el.hidden = !id || !catalog[id];
+    // Switching voices (or to a free one) silences the previous voice's sample.
+    if (sampleId && sampleId !== (el.hidden ? null : id)) { if (sample) sample.pause(); sample = null; sampleId = null; }
     if (el.hidden) return;
     const parts = [];
+    const play = sampleButton(id);
+    if (play) parts.push(play, ' ');
     let soon = false;
     const name = nameOf(id);
     const rate = rateFor(id);
@@ -194,7 +228,7 @@
   function noteUnknownCode() { balance = null; balanceState = 'unknown_code'; render(); }
 
   globalThis.paidVoices = {
-    ready, isPaid, code, cost, billable, render, noteRemaining, noteUnknownCode, refreshBalance,
+    ready, isPaid, code, cost, billable, render, noteRemaining, noteUnknownCode, refreshBalance, stopSample,
     shown: () => available,
     endpoint: VOICE_API,
     buyPage: BUY_PAGE,

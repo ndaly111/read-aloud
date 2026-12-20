@@ -40,6 +40,10 @@
     .pv-link:hover, .pv-link:active { background: none; box-shadow: none; transform: none; color: var(--vermilion); }
     .pv-soon { color: #8a4b00; font-weight: 700; }
     .pv-status:empty { display: none; }
+    .pv-voices { display: flex; flex-wrap: wrap; gap: .5rem; margin: .75rem 0 1.25rem; }
+    .pv-voices .note-btn { margin: 0; }
+    .pv-voices .note-btn[aria-pressed="true"] { background: var(--vermilion-dark); color: #fff; }
+    .pv-tier { margin: 1rem 0 0; font: 700 .8rem/1.4 var(--font-mono); letter-spacing: .06em; text-transform: uppercase; color: var(--ink-faded); }
   </style>
 </head>
 
@@ -77,6 +81,14 @@
         <button type="button" class="pv-link" id="pvForget">Forget this code on this device</button>
       </div>
       <p>To listen on another device, open this page there and enter the code. Anyone who has it can use your credits.</p>
+    </section>
+
+    <section id="pvHear" aria-labelledby="pvHearTitle" hidden>
+      <h2 id="pvHearTitle">Hear the voices</h2>
+      <p class="pv-tier">Premium</p>
+      <div class="pv-voices" id="pvVoicesPremium"></div>
+      <p class="pv-tier">Advanced Premium <small>(uses 2 characters of credit per character)</small></p>
+      <div class="pv-voices" id="pvVoicesAdvanced"></div>
     </section>
 
     <h2 id="pvBuyTitle">Buy listening time</h2>
@@ -128,7 +140,8 @@
   </div>
 </footer>
 
-<script src="/premium-voices.js?v=20261218a"></script>
+<script src="/audio/samples/samples.js?v=20261219a"></script>
+<script src="/premium-voices.js?v=20261219a"></script>
 <script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=pvTurnstileReady" async defer></script>
 </body>
 </html>

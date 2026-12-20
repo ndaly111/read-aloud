@@ -834,6 +834,18 @@ progress::-moz-progress-bar {
   max-width: none;
 }
 .paid-line a { color: var(--vermilion-dark); }
+.paid-sample {
+  font: inherit;
+  font-weight: 700;
+  color: var(--vermilion-dark);
+  background: none;
+  border: 1px solid currentColor;
+  border-radius: 2px;
+  padding: 1px 8px;
+  margin-right: 2px;
+  cursor: pointer;
+}
+.paid-sample:hover { background: var(--vermilion-dark); color: #fff; }
 .paid-line.paid-soon { color: #8a4b00; font-weight: 700; }
 
 /* Give each continuous control a full row. Two half-width sliders left too

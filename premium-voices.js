@@ -129,6 +129,45 @@
     window.turnstile.reset(widget);
   });
 
+  // Sample clip per voice (audio/samples/samples.js, made by api/make_premium_samples.py).
+  (function samples() {
+    const list = Object.entries(window.RA_VOICE_SAMPLES || {});
+    if (!list.length) return;
+    const REGION = { 'en-GB': 'UK', 'en-US': 'US', 'fr-FR': 'French', 'de-DE': 'German', 'it-IT': 'Italian' };
+    let audio = null, current = null;
+    const stop = () => {
+      if (audio) audio.pause();
+      if (current) { current.setAttribute('aria-pressed', 'false'); current.textContent = current.dataset.label; }
+      audio = current = null;
+    };
+    for (const [id, file] of list) {
+      const hd = id.includes(':');
+      const m = id.split(':')[0].match(/^([a-z]{2}-[A-Z]{2})-(.+?)(Neural)?$/);
+      if (!m) continue;
+      const label = '▶ ' + m[2] + (hd ? ' Advanced' : '') + ' (' + (REGION[m[1]] || m[1]) + ')';
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'note-btn';
+      b.dataset.label = label;
+      b.textContent = label;
+      b.setAttribute('aria-pressed', 'false');
+      b.addEventListener('click', () => {
+        const again = current === b;
+        stop();
+        if (again) return;
+        audio = new Audio(file);
+        current = b;
+        b.setAttribute('aria-pressed', 'true');
+        b.textContent = '■ Stop';
+        const mine = audio;
+        audio.onended = audio.onerror = () => { if (audio === mine) stop(); };
+        audio.play().catch(() => { if (audio === mine) stop(); });
+      });
+      $(hd ? 'pvVoicesAdvanced' : 'pvVoicesPremium').appendChild(b);
+    }
+    $('pvHear').hidden = false;
+  })();
+
   let session = window.pvReturn;   // set in the page head, which also cleans the address
   try { session = session || sessionStorage.getItem('ra_voice_return'); } catch (_) {}
   showBalance();

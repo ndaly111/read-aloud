@@ -886,6 +886,7 @@ function startSpeak() {
     }
   }
   clearError();
+  globalThis.paidVoices?.stopSample();
   initSharedAudio(); // unlock the shared element while we're in the tap's call stack
   isSpeaking = true;
   startBtn.disabled = true;

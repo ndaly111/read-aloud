@@ -142,7 +142,11 @@ each with a sample clip; check whether Azure speaking styles (e.g. cheerful) are
 - LIVE CHECK PASSED 12/19: real Sonia via Nick's Azure key (Nick listened, approved vs Hollie). AZURE_SPEECH_KEY +
   REGION are in /home/ubuntu/tts.env; SDK 1.53.2 installed in the prod .venv. Nick to regenerate Key 1 after launch
   (it was pasted in chat).
-- Still to build: sample clips, and the Azure catalog diff if the launch list grows.
+- Still to build: the Azure catalog diff if the launch list grows.
+- SAMPLE CLIPS DONE 12/19: api/make_premium_samples.py (run in WSL: source tts.env, prod venv python) made a
+  14-20s clip per voice (19 clips, ~1.9MB, ~6.4k chars billed) in audio/samples/ + samples.js (id -> file).
+  Reader: "Hear <voice>" button at the start of the balance line. Buying page: "Hear the voices" section,
+  Premium and Advanced Premium rows. Re-run the script (skips existing clips) after adding voices.
 
 ## Built 12/19, reader side (branch voice-credits, not deployed)
 - paid-voices.js (loaded before readaloud.js): reads GET /api/premium/voices from the primary only, adds a
