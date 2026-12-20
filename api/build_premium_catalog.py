@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
-"""Build api/premium_voices.json: every Azure voice readers can buy with credits.
+"""Build api/premium_voices.json: the paid Azure voices readers can buy with credits.
 
-Rule (Nick 12/19): credits unlock ALL of Microsoft's paid voices, not just
-Sonia. A voice is in the catalog when it is
-  - on Azure's voice list for our region, plain standard neural
-    (VoiceType "Neural", id "<locale>-<Name>Neural" - no ":DragonHD..." or
-    ":MAI-Voice..." variants, which may bill above the standard rate the
-    packs are priced on),
-  - generally available (Status "GA"; Preview voices can change or vanish),
-  - NOT on the free Edge list (never sell a voice that is free on the site).
+Curated list (Nick 12/19; the full 246-voice diff was "way too many"):
+  STANDARD - the voices Microsoft pulled from free Edge in December plus the US
+             voices Microsoft features (emotion styles). Rate 1: one credit
+             character per billed character.
+  HD       - "deluxe" Dragon HD versions of the top voices. Rate HD_RATE: each
+             character uses HD_RATE credit characters, because Azure bills HD
+             above standard. CONFIRM the real HD price from Azure billing before
+             launch and set HD_RATE to match.
+Each id is checked against Azure's live list (must exist, GA) and standard ids
+against Edge (never sell a voice that is free on the site).
 
 Run in the WSL venv with AZURE_SPEECH_KEY / AZURE_SPEECH_REGION set
 (listing voices is free; nothing is synthesized):
@@ -16,8 +18,6 @@ Run in the WSL venv with AZURE_SPEECH_KEY / AZURE_SPEECH_REGION set
     python api/build_premium_catalog.py           # writes api/premium_voices.json
     python api/build_premium_catalog.py --check   # exit 1 if the file is stale
 
-Re-run when Microsoft retires or adds voices (selftest_voices.py --live finds
-Edge retirements; a retired Edge voice becomes a premium voice here).
 The JSON is gitignored by pattern: commit it with `git add -f`.
 """
 
@@ -40,20 +40,37 @@ def azure_voices(key: str, region: str) -> list:
         return json.load(r)
 
 
+STANDARD = [
+    "en-GB-SoniaNeural", "en-GB-LibbyNeural", "en-GB-RyanNeural", "en-GB-ThomasNeural",
+    "en-US-DavisNeural", "en-US-JaneNeural", "en-US-JasonNeural", "en-US-NancyNeural", "en-US-SaraNeural",
+    "fr-FR-DeniseNeural", "fr-FR-HenriNeural", "it-IT-ElsaNeural", "de-DE-KatjaNeural", "de-DE-ConradNeural",
+]
+HD = [
+    "en-GB-Sonia:DragonHDLatestNeural", "en-GB-Ryan:DragonHDLatestNeural",
+    "en-US-Davis:DragonHDLatestNeural", "en-US-Jane:DragonHDLatestNeural", "en-US-Ava:DragonHDLatestNeural",
+]
+HD_RATE = 2
+
+
 def build(azure: list, edge_ids: set) -> dict:
-    voices = {}
-    for v in azure:
-        vid = v["ShortName"]
-        if (v.get("VoiceType") != "Neural" or ":" in vid or not vid.endswith("Neural")
-                or v.get("Status") != "GA" or vid in edge_ids):
+    live = {v["ShortName"]: v for v in azure}
+    voices, problems = {}, []
+    for vid in STANDARD + HD:
+        v = live.get(vid)
+        hd = vid in HD
+        if v is None or v.get("Status") != "GA":
+            problems.append(f"{vid}: {'missing' if v is None else v.get('Status')} on Azure")
             continue
-        voices[vid] = {
-            "name": v.get("DisplayName") or vid.split("-")[-1].replace("Neural", ""),
-            "gender": v.get("Gender", ""),
-            "locale": v["Locale"],
-            "locale_name": v.get("LocaleName", v["Locale"]),
-        }
-    return dict(sorted(voices.items(), key=lambda kv: (kv[1]["locale"], kv[1]["name"])))
+        if not hd and vid in edge_ids:
+            problems.append(f"{vid}: free on Edge, not sold")
+            continue
+        name = v.get("DisplayName") or vid.split("-")[2].split(":")[0].replace("Neural", "")
+        voices[vid] = {"name": name + (" HD" if hd else ""), "gender": v.get("Gender", ""),
+                       "locale": v["Locale"], "locale_name": v.get("LocaleName", v["Locale"]),
+                       "tier": "hd" if hd else "standard", "rate": HD_RATE if hd else 1}
+    for p in problems:
+        print("skipped", p)
+    return voices
 
 
 def main() -> int:
@@ -69,7 +86,8 @@ def main() -> int:
         print("premium_voices.json is", "STALE" if stale else "current", f"({len(catalog)} voices)")
         return 1 if stale else 0
     OUT.write_text(text, encoding="utf-8")
-    print(f"wrote {OUT.name}: {len(catalog)} voices, {len({v['locale'] for v in catalog.values()})} locales")
+    hd = sum(v["tier"] == "hd" for v in catalog.values())
+    print(f"wrote {OUT.name}: {len(catalog) - hd} standard + {hd} HD voices")
     return 0
 
 

@@ -158,14 +158,18 @@ def run_checks(client):
     check("leak counters: azure == charged", pe.usage()[0]["azure_chars"] == pe.usage()[0]["charged_chars"] == len(text))
 
     print("Catalog and billing")
-    check("catalog is the full paid list (200+ voices)", len(pe.PREMIUM_VOICES) > 200, str(len(pe.PREMIUM_VOICES)))
+    std = [k for k, v in pe.PREMIUM_VOICES.items() if v.get("tier") == "standard"]
+    hd = [k for k, v in pe.PREMIUM_VOICES.items() if v.get("tier") == "hd"]
+    check("catalog: 14 standard + 5 HD", (len(std), len(hd)) == (14, 5), f"{len(std)} + {len(hd)}")
     check("all December retirements are in it", all(v in pe.PREMIUM_VOICES for v in tts_server.RETIRED_VOICES))
     check("a free Edge voice can't be bought", post(client, text, voice="premium:en-US-AriaNeural").status_code == 400)
+    check("CJK billed as Azure bills it (x2)", pe.billable_chars("你好，世界。Hi") == 14)
     ledger, azure = fresh()
-    zh = "你好，世界。Hi"
-    r = post(client, zh, voice="premium:zh-CN-XiaozhenNeural")
-    check("Chinese charged as Azure bills it (ideographs x2)", r.status_code == 200
-          and ledger.calls[0][1]["chars"] == pe.billable_chars(zh) == 2 * 4 + 2 * 2 + 2, str(ledger.calls[:1]))
+    r = post(client, text, voice="premium:en-GB-Sonia:DragonHDLatestNeural")
+    check("HD voice: charged at its rate (2 per character)", r.status_code == 200
+          and ledger.calls[0][1]["chars"] == 2 * len(text), str(ledger.calls[:1]))
+    check("HD voice: Azure got the HD id", azure.calls[-1][1] == "en-GB-Sonia:DragonHDLatestNeural")
+    check("HD voice: leak check counts the same units", pe.usage()[0]["azure_chars"] == pe.usage()[0]["charged_chars"] == 2 * len(text))
 
     print("Not enough credits")
     ledger, azure = fresh()

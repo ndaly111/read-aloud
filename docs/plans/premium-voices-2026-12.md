@@ -1,12 +1,15 @@
 # Premium voice credits — agreed plan (2026-12-18)
 
 ## What readers get
-Prepaid hours on Microsoft's paid (Azure) voices. DECIDED (Nick 12/19): credits unlock EVERY paid Azure voice,
-not just Sonia - api/premium_voices.json, built by api/build_premium_catalog.py = Azure standard-neural GA voices
-not on the free Edge list (246 voices, 32 languages on 12/19; includes Sonia, Libby, Ryan, Thomas, Denise, Henri,
-Katja, Conrad, Elsa). Excluded: HD/Dragon and MAI-Voice variants (may bill above the standard rate) and Preview
-voices (can change or vanish). Re-run the builder when Microsoft adds/retires voices.
-Standard neural only — no HD voices, and never a voice that is free on the site today.
+Prepaid hours on Microsoft's paid (Azure) voices. DECIDED (Nick 12/19; the full 246-voice catalog was "way too many"):
+- 14 standard voices: Sonia, Libby, Ryan, Thomas (UK), Davis, Jane, Jason, Nancy, Sara (US), Denise, Henri (FR),
+  Elsa (IT), Katja, Conrad (DE). Rate 1.
+- 5 HD "deluxe" voices (Dragon HD, GA, word timings confirmed 12/19): Sonia HD, Ryan HD, Davis HD, Jane HD, Ava HD.
+  Rate 2 = each character uses 2 credit characters. HD PRICE NOT CONFIRMED (Microsoft's pages show blanks;
+  historically ~2x standard) - read the real HD rate from a day of Azure billing and set HD_RATE before launch.
+- List lives in api/build_premium_catalog.py (STANDARD/HD); it checks each id is GA on Azure and standard ids are
+  not free on Edge, and writes api/premium_voices.json. Easy to add voices if readers ask.
+Never a voice that is free on the site today (HD Ava is sold as a distinct HD tier).
 An hour is an hour on any of them (billed internally per character, ~54,000 chars per hour).
 
 ## Packs (tax added at checkout; seller of record handles VAT/sales tax)
@@ -113,7 +116,7 @@ each with a sample clip; check whether Azure speaking styles (e.g. cheerful) are
   - Premium voices need their own ids (e.g. a premium flag), so RETIRED_VOICES (Sonia -> Hollie etc.) never
     swaps a paid request onto the free voice.
   - Leak check above.
-- Launch list DECIDED 12/19: the whole catalog (see top).
+- Launch list DECIDED 12/19: 14 standard + 5 HD (see top).
 - Billing: readers are charged what Azure bills - CJK ideographs (and kana/Hangul/full-width, conservatively)
   count 2 per character (premium_engine.billable_chars). Hours estimates for those languages are about half.
 - Ledger change 12/19: voice_spends key is now (token, batch_id) so a ref can be charged again after 24h. Not deployed,
