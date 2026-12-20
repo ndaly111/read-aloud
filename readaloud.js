@@ -13,6 +13,8 @@ const TTS_ENDPOINTS = [
   'https://read-aloud-s4ov.onrender.com',
 ];
 let activeTtsUrl = TTS_ENDPOINTS[0];
+const PAID_PREFIX = 'premium:';   // what the voice server calls a paid voice
+const isPaidVoiceId = (voiceId) => typeof voiceId === 'string' && voiceId.startsWith(PAID_PREFIX);
 const READER_BUILD = '20261029a';
 let ttsRequestSequence = 0;
 
@@ -74,12 +76,16 @@ function recordTtsRequest(event, error, readingId, details) {
   } catch (_) {}
 }
 
-function decodeTimedResponse(seg, data, details, allowBackup = false) {
+function decodeTimedResponse(seg, data, details, allowBackup = false, paid = false) {
   if (!data || typeof data !== 'object' ||
       (data.text_units != null && data.text_units !== 'utf16')) {
     throw ttsValidationError('invalid-response', 'Invalid timed response');
   }
-  const backup = !!data.engine && data.engine !== 'edge';
+  // A paid voice must come back as itself, complete, like an Edge voice.
+  if (paid && data.engine !== 'premium') {
+    throw ttsValidationError('wrong-engine', 'voice server substituted a different voice');
+  }
+  const backup = !paid && !!data.engine && data.engine !== 'edge';
   if (backup && !allowBackup) {
     throw ttsValidationError('wrong-engine', 'voice server substituted a different voice');
   }
@@ -349,6 +355,7 @@ let audioResolve = null; // Exposed resolve for playAudioBlob — lets stopAll()
 let volChangeTimer = null; // Debounce for live volume changes that re-trigger browser TTS
 let rateChangeTimer = null; // Debounce for live rate changes that re-trigger browser TTS
 let timed = null;        // active timed-neural session (see useTimedNeuralSpeech)
+let paidFallback = null; // {voiceId, free, reason} once a paid reading switched to a free voice
 let timedCache = null;   // {key, segments} — fetched audio survives Stop for instant restart
 let lastPosSaveAt = 0;   // throttle for saving the reading position
 let lastRead = null;     // {key, segments, voiceId} of the last timed read — for MP3 export
@@ -376,7 +383,8 @@ function playbackDiagnosticState() {
       !isSpeaking ? (totalChars > 0 && progChar >= totalChars ? 'ended' : 'idle') :
       audio || speechSynthesis.speaking ? 'playing' : 'loading',
     loop_on: loopOn, loop_gap_sec: loopGapSec, loop_gap_active: loopGapActive,
-    selected_voice: voiceSel.value.startsWith('neural:') ? voiceSel.value.slice(7) : 'device',
+    selected_voice: voiceSel.value.startsWith('neural:') ? voiceSel.value.slice(7)
+      : voiceSel.value.startsWith('paid:') ? PAID_PREFIX + voiceSel.value.slice(5) : 'device',
     selected_language: langSel.value,
     loop_remaining_ms: diagnosticLoopRemainingMs,
     segment_count: timed ? timed.segments.length : lastRead ? lastRead.segments.length : 0,
@@ -434,6 +442,7 @@ function usesDeviceVolumeButtons(nav = navigator) {
     rateValue.textContent = rateSlider.value;
     globalThis.readerDiagnostics?.record('rate_change');
     resetTimeEstimate();
+    refreshPaidLine();
     // Timed neural playback: tempo is a live playbackRate change (pitch is
     // preserved by the browser) — takes effect mid-word, no re-synthesis.
     if (timed && currentAudio) currentAudio.playbackRate = +rateSlider.value;
@@ -620,6 +629,7 @@ function usesDeviceVolumeButtons(nav = navigator) {
     clearError();
     buildDisplay();
     updateWordCount();
+    refreshPaidLine();
     setStatus('Ready');
   });
   updateWordCount();
@@ -639,6 +649,9 @@ function usesDeviceVolumeButtons(nav = navigator) {
   autoSize();
   updateControls();
   setStatus('Ready');
+
+  // Paid voices join the menu once the primary server lists them.
+  globalThis.paidVoices?.ready.then(shown => { if (shown) populateVoiceSel(); });
 
   // Background check — hide premium voices only if API is confirmed down
   checkApiAvailability().then(available => {
@@ -748,6 +761,16 @@ function populateVoiceSel() {
     voiceSel.appendChild(neuralGroup);
   }
 
+  // Paid voices (listening time bought on premium-voices.html). They need the
+  // free voices too, as the fallback when a paid reading can't continue.
+  const paid = apiAvailable && globalThis.paidVoices?.shown() ? globalThis.paidVoices.voicesFor(lang) : [];
+  if (paid.length) {
+    const paidGroup = document.createElement('optgroup');
+    paidGroup.label = 'Paid voices (listening time)';
+    paid.forEach(v => paidGroup.appendChild(new Option(v.label, v.value)));
+    voiceSel.appendChild(paidGroup);
+  }
+
   // Add browser voices - always available as fallback (limit to 5)
   const browserGroup = document.createElement('optgroup');
   browserGroup.label = apiAvailable ? 'Offline voices (this device)' : 'Voices on this device';
@@ -790,12 +813,23 @@ function populateVoiceSel() {
   updateVoiceStatus();
 }
 
+// Voice menu values are "<type>:<id>"; paid HD ids contain a colon of their own.
+function splitVoiceValue(value) {
+  const i = value.indexOf(':');
+  return i === -1 ? [value, ''] : [value.slice(0, i), value.slice(i + 1)];
+}
+
+function refreshPaidLine() {
+  globalThis.paidVoices?.render({ value: voiceSel.value, text: txt.value, speed: +rateSlider.value });
+}
+
 function updateVoiceStatus() {
-  const [voiceType] = voiceSel.value.split(':');
+  const [voiceType] = splitVoiceValue(voiceSel.value);
+  refreshPaidLine();
   const indicator = document.getElementById('voice-type-indicator');
   if (indicator) {
-    if (voiceType === 'neural') {
-      indicator.textContent = 'Premium';
+    if (voiceType === 'neural' || voiceType === 'paid') {
+      indicator.textContent = voiceType === 'paid' ? 'Paid' : 'Premium';
       indicator.className = 'voice-indicator voice-indicator--premium';
     } else {
       indicator.textContent = 'Browser';
@@ -824,7 +858,7 @@ function startSpeak() {
     (linkLoad || loadFromUrl(link)).then((loaded) => {
       if (!loaded || isSpeaking || linkFromText(txt.value)) return;
       // Browser voices must start inside a tap, which the fetch has outlived.
-      if (voiceSel.value.split(':')[0] === 'neural' && apiAvailable) startSpeak();
+      if (['neural', 'paid'].includes(splitVoiceValue(voiceSel.value)[0]) && apiAvailable) startSpeak();
       else setStatus('Article loaded. Press Start to listen.');
     });
     return;
@@ -834,17 +868,34 @@ function startSpeak() {
     setStatus('Ready');
     return;
   }
+  const [voiceType, rawVoiceId] = splitVoiceValue(voiceSel.value);
+  if (voiceType === 'paid') {
+    // Nothing to spend: say so up front instead of starting in a different voice.
+    const pv = globalThis.paidVoices;
+    const problem = !pv?.code() ? `${pv?.name(rawVoiceId) || 'This voice'} is a paid voice. Buy listening time (link under the voice menu), or pick a free voice.`
+      : pv.noTimeLeft() ? 'You have no listening time left. Buy more (link under the voice menu), or pick a free voice.'
+      : null;
+    if (problem) {
+      showError(problem);
+      setStatus('Ready');
+      refreshPaidLine();
+      return;
+    }
+  }
   clearError();
   initSharedAudio(); // unlock the shared element while we're in the tap's call stack
   isSpeaking = true;
   startBtn.disabled = true;
 
-  const [voiceType, voiceId] = voiceSel.value.split(':');
+  // A new reading gives the paid voice a fresh chance after an earlier fallback.
+  paidFallback = null;
+  const voiceId = voiceType === 'paid' ? PAID_PREFIX + rawVoiceId : rawVoiceId;
+  const timedVoice = (voiceType === 'neural' || voiceType === 'paid') && apiAvailable;
 
-  globalThis.readerDiagnostics?.begin(voiceType === 'neural' && apiAvailable ? 'premium' : 'browser',
+  globalThis.readerDiagnostics?.begin(timedVoice ? 'premium' : 'browser',
     voiceId, langSel.value, playbackDiagnosticState, READER_BUILD);
 
-  if (voiceType === 'neural' && apiAvailable) {
+  if (timedVoice) {
     useTimedNeuralSpeech(voiceId);
   } else {
     useBrowserSpeech(voiceId);
@@ -919,6 +970,119 @@ function segmentTextWithOffsets(text, maxLen) {
 
 // Fetch one complete timed segment: audio (base64 MP3) + word anchors.
 async function fetchTimedSegment(seg, voiceId, label) {
+  return isPaidVoiceId(voiceId) ? fetchPaidOrFree(seg, voiceId, label) : fetchFreeSegment(seg, voiceId, label);
+}
+
+/* ---------- Paid voices ---------- */
+// Paid voices exist only on the primary server. Each request charges the
+// reader's code for that segment (the same text again within 24 hours is
+// free). When a paid segment can't be had - out of time, code gone, server
+// down or switched off - the rest of the reading continues in a free voice of
+// the same language with a notice, as promised on the buying page.
+const PAID_REQUEST_TIMEOUT_MS = 45000; // the server gives Azure 30s, then answers 504
+
+class PaidVoiceError extends Error {
+  constructor(status, code, message) { super(message || code); this.status = status; this.code = code; }
+}
+
+function freeVoiceFor(paidId) {
+  const info = globalThis.paidVoices?.info(paidId.slice(PAID_PREFIX.length)) || {};
+  const locale = info.locale || 'en-US';
+  const list = NEURAL_VOICES[locale.slice(0, 2)] || NEURAL_VOICES.en;
+  return (list.find(v => v.id.startsWith(locale) && v.gender === info.gender) ||
+    list.find(v => v.gender === info.gender) || list[0]).id;
+}
+
+async function fetchPaidSegment(seg, voiceId, label) {
+  const url = TTS_ENDPOINTS[0];
+  const diagnosticHeaders = globalThis.readerDiagnostics?.headers() || {};
+  const readingId = diagnosticHeaders['X-Reading-ID'];
+  let lastErr;
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    if (attempt > 1) await new Promise(r => setTimeout(r, 1500));
+    const started = Date.now();
+    const details = { endpoint: 'primary-paid', attempt, request_start: seg.start,
+      request_chars: seg.text.length, http_status: 0, stage: 'network' };
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), PAID_REQUEST_TIMEOUT_MS);
+    try {
+      const r = await fetch(`${url}/api/tts/timed`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...diagnosticHeaders },
+        body: JSON.stringify({ text: seg.text, voice: voiceId, credit_code: globalThis.paidVoices?.code() || '' }),
+        signal: controller.signal,
+      });
+      details.http_status = r.status;
+      details.stage = 'response';
+      if (!r.ok) {
+        const body = await r.json().catch(() => ({}));
+        throw Object.assign(new PaidVoiceError(r.status, body.error || `http-${r.status}`), { remaining: body.remaining });
+      }
+      const remaining = r.headers.get('X-Credits-Remaining');
+      if (remaining) globalThis.paidVoices?.noteRemaining(Number(remaining));
+      const d = await r.json();
+      details.stage = 'validation';
+      const { spokenUnits, ...decoded } = decodeTimedResponse(seg, d, details, false, true);
+      Object.assign(seg, decoded, { paidFellBack: false });
+      details.stage = 'complete';
+      details.request_ms = Date.now() - started;
+      if (lastErr) recordTtsRequest('fetch_recovered', null, readingId, details);
+      console.log(`Paid segment ${label}: ${seg.blob.size} bytes, ${seg.words.length} word anchors`);
+      return seg;
+    } catch (e) {
+      lastErr = e instanceof PaidVoiceError ? e
+        : new PaidVoiceError(0, e.name === 'AbortError' ? 'timeout' : (e.diagnosticCode || 'network'), e.message);
+      details.request_ms = Date.now() - started;
+      recordTtsRequest('fetch_error', e, readingId, details);
+      console.warn(`Paid segment ${label} attempt ${attempt} failed:`, lastErr.code);
+      // Slow (504: the audio lands in the server's cache and the retry is free)
+      // and rate limits are worth one more try; everything else is final.
+      if (![504, 429].includes(lastErr.status)) break;
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+  throw lastErr;
+}
+
+function paidFallbackNotice(voiceId, free, error) {
+  const pv = globalThis.paidVoices;
+  const paidName = pv?.name(voiceId.slice(PAID_PREFIX.length)) || 'The paid voice';
+  const freeName = (Object.values(NEURAL_VOICES).flat().find(v => v.id === free)?.name || 'a free voice').replace(/ \(.*\)$/, '');
+  if (error.code === 'not_enough' || error.code === 'no_code') {
+    if (error.code === 'not_enough') pv?.noteRemaining(Number(error.remaining) || 0);
+    return `Your listening time ran out, so ${freeName} (free) is reading the rest. Buy more time to keep ${paidName}.`;
+  }
+  if (error.code === 'unknown_code') {
+    pv?.noteUnknownCode();
+    return `The code saved in this browser no longer works, so ${freeName} (free) is reading the rest.`;
+  }
+  return `${paidName} isn't available right now, so ${freeName} (free) is reading the rest. Your place and your listening time are safe.`;
+}
+
+async function fetchPaidOrFree(seg, voiceId, label) {
+  if (!(paidFallback && paidFallback.voiceId === voiceId)) {
+    try {
+      return await fetchPaidSegment(seg, voiceId, label);
+    } catch (e) {
+      // Another segment may have switched over while this one was in flight.
+      if (!(paidFallback && paidFallback.voiceId === voiceId)) {
+        const free = freeVoiceFor(voiceId);
+        paidFallback = { voiceId, free, reason: e.code };
+        // The cached parts of this reading now mix voices; a new Start asks for
+        // the paid voice again (already-paid parts are free for 24 hours).
+        timedCache = null;
+        preparedDownload = null;
+        showError(paidFallbackNotice(voiceId, free, e));
+      }
+    }
+  }
+  await fetchFreeSegment(seg, paidFallback.free, label);
+  seg.paidFellBack = true;
+  return seg;
+}
+
+async function fetchFreeSegment(seg, voiceId, label) {
   // Try the last-known-good endpoint first, then any other configured endpoint —
   // so a mini-PC outage fails over to Render instead of dropping to a browser voice
   // (which can't be downloaded). Missing endpoints fail cleanly as well.
@@ -1206,8 +1370,10 @@ async function useTimedNeuralSpeech(voiceId) {
 
       // Keep the next FOUR segments (~5 min of audio) in flight while this one
       // plays, so a slow synthesis, a backup-engine render, or a throttled
-      // screen-off retry doesn't leave a gap.
-      for (const k of [1, 2, 3, 4]) {
+      // screen-off retry doesn't leave a gap. A paid voice fetches only the
+      // next one: every fetched segment is charged, and stopping early should
+      // not have paid for minutes nobody heard.
+      for (const k of isPaidVoiceId(voiceId) ? [1] : [1, 2, 3, 4]) {
         const nxt = segments[timed.i + k];
         if (nxt && !nxt.blob && !nxt.fetching) {
           ensureTimedSegment(nxt, voiceId, `${timed.i + k + 1}/${segments.length}`);
@@ -1223,7 +1389,8 @@ async function useTimedNeuralSpeech(voiceId) {
         timed.seekChar = null;
       }
 
-      const via = seg.engine && seg.engine !== 'edge' ? ' · backup voice' : '';
+      const via = seg.paidFellBack ? ' · free voice' : seg.engine === 'premium' ? ''
+        : seg.engine && seg.engine !== 'edge' ? ' · backup voice' : '';
       setStatus((segments.length > 1 ? `Playing (${timed.i + 1}/${segments.length})...` : 'Playing...') + via);
       await playTimedSegment(seg, startAt);
       if (!ownsSession()) return;
@@ -2288,7 +2455,7 @@ async function downloadMp3() {
       blobs = preparedDownload.blobs;
     } else {
       const segs = reading.segments;
-      if (Math.abs(rate - 1) > 0.01) {
+      if (Math.abs(rate - 1) > 0.01 && !isPaidVoiceId(reading.voiceId)) {
         blobs = [];
         for (let i = 0; i < segs.length; i++) {
           setExportProgress(job, i + 1, segs.length);
@@ -2313,11 +2480,13 @@ async function downloadMp3() {
     const url = URL.createObjectURL(combined);
     const a = document.createElement('a');
     a.href = url;
-    a.download = Math.abs(rate - 1) > 0.01 ? `read-aloud-${rate}x.mp3` : 'read-aloud.mp3';
+    // Paid voices are only synthesized at normal speed.
+    const naturalOnly = isPaidVoiceId(reading.voiceId) && Math.abs(rate - 1) > 0.01;
+    a.download = Math.abs(rate - 1) > 0.01 && !naturalOnly ? `read-aloud-${rate}x.mp3` : 'read-aloud.mp3';
     a.click();
     globalThis.readerDiagnostics?.record('export_finish', '', reading.diagnosticId, { export_type: 'mp3' });
     setTimeout(() => URL.revokeObjectURL(url), 5000);
-    if (!isSpeaking) setStatus('MP3 ready');
+    if (!isSpeaking) setStatus(naturalOnly ? 'MP3 ready (paid voices are saved at normal speed)' : 'MP3 ready');
   } catch (e) {
     if (isCurrent()) {
       showError(`Couldn't prepare the MP3 — try again in a moment.`);

@@ -823,6 +823,18 @@ progress::-moz-progress-bar {
   grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
 }
 .control-row label { margin-bottom: 0; }
+/* Listening time for a paid voice (paid-voices.js); shown only while one is selected. */
+.paid-line {
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  letter-spacing: 0.02em;
+  line-height: 1.5;
+  color: var(--ink-soft);
+  margin: 8px 0 0;
+  max-width: none;
+}
+.paid-line a { color: var(--vermilion-dark); }
+.paid-line.paid-soon { color: #8a4b00; font-weight: 700; }
 
 /* Give each continuous control a full row. Two half-width sliders left too
    little usable track between the label and value, especially in Firefox. */

@@ -142,5 +142,23 @@ each with a sample clip; check whether Azure speaking styles (e.g. cheerful) are
 - LIVE CHECK PASSED 12/19: real Sonia via Nick's Azure key (Nick listened, approved vs Hollie). AZURE_SPEECH_KEY +
   REGION are in /home/ubuntu/tts.env; SDK 1.53.2 installed in the prod .venv. Nick to regenerate Key 1 after launch
   (it was pasted in chat).
-- Still to build: client (voice menu premium section, code entry, balance, fallback + notices), sample clips, and
-  the Azure catalog diff if the launch list grows.
+- Still to build: sample clips, and the Azure catalog diff if the launch list grows.
+
+## Built 12/19, reader side (branch voice-credits, not deployed)
+- paid-voices.js (loaded before readaloud.js): reads GET /api/premium/voices from the primary only, adds a
+  "Paid voices (listening time)" group per language (values paid:<azure id>; HD ids keep their colon), and a
+  balance line under the voice menu (#paidLine): characters left, hours at 1x and at the current speed, what
+  this text uses, HD "2 characters per character", orange when low (<=10 min), short for this text, or
+  expiring within 30 days. Code = localStorage ra_voice_code, shared with premium-voices.html (code entry,
+  forget and buying stay on that page; the line links there). Balance from Worker /balance, then kept fresh
+  from X-Credits-Remaining.
+- HIDDEN UNTIL LAUNCH: LAUNCHED=false in paid-voices.js. Preview in one browser with /?paidvoices=1
+  (remembered; /?paidvoices=0 clears). Launch = flip LAUNCHED + bump versions.
+- readaloud.js: Start with no code / zero balance explains and does not play. Paid segments go to the primary
+  only (45s timeout; 504 and 429 retried once - the retry is free). Any other failure (402, 404, 502, 503,
+  network) -> the rest of the reading uses a same-locale, same-gender free voice (Sonia -> Hollie) with a
+  notice; a new Start tries the paid voice again. Paid readings prefetch only the next segment (each fetch is
+  charged). Paid MP3s are saved at normal speed (no rate-baked paid endpoint).
+- Naming clash to settle at launch: the site already calls the free Edge voices "Premium Voices"; the paid ones
+  are labelled "Paid voices" in the menu for now.
+- E2E: claude-rc/tmp/ra_paid_e2e.py (py -3.12; fakes voice server + Worker; 29 checks).

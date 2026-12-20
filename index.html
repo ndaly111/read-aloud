@@ -9,7 +9,7 @@
 <meta name="description" content="Free text-to-speech tool with premium neural voices. Paste text, pick a voice and speed, and listen instantly. Browser voices work offline; premium voices offer natural sound.">
 
 <!-- ——— Retro CSS ——— -->
-  <link rel="stylesheet" href="/styles.css?v=20261218d">
+  <link rel="stylesheet" href="/styles.css?v=20261219a">
   <script src="/nav-menu.js?v=20261016a" defer></script>
   <link rel="stylesheet" href="/donation-experiment.css?v=20261008a">
   <script src="/cookie-consent.js?v=20261007b" defer></script>
@@ -91,6 +91,7 @@
                 <select id="voice"><option value="neural:en-US-AriaNeural">Aria (US) - Female</option></select>
               </label>
             </div>
+            <p class="paid-line" id="paidLine" aria-live="polite" hidden></p>
 
             <div class="slider-row">
               <label class="slider" for="rate">
@@ -370,7 +371,8 @@
 <!-- main logic -->
 <script src="playback-diagnostics.js?v=20261028b"></script>
 <script src="sonia-note.js?v=20261218a"></script>
-<script src="readaloud.js?v=20261218a"></script>
+<script src="paid-voices.js?v=20261219a"></script>
+<script src="readaloud.js?v=20261219a"></script>
 
 <!-- feedback form submit (Cloudflare Worker -> email; Turnstile-verified) -->
 <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
