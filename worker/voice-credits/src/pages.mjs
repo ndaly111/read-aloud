@@ -76,9 +76,14 @@ h1{font-style:italic;font-weight:400}.test{background:#f4d75e;padding:8px 12px}
 ${liveFlag(env) ? '' : '<p class="test">TEST MODE: no real money on this page.</p>'}
 ${env.PREMIUM_ENABLED === 'true' ? '' : '<p class="test">Premium voices are switched OFF.</p>'}
 <div class="cards">${card('Sales before tax and fees', money(d.sales_cents), `${d.orders} orders, ${d.refunds} refunded`)}
-${chars('Sold', d.sold)}${chars('Used', d.used)}${chars('Still owed to readers', d.owed)}${chars('Expiring within 30 days', d.expiring)}
+${chars('Sold', d.sold)}${chars('Used', d.used)}${chars('Still owed to readers', d.owed)}
 ${card('Est. Microsoft bill this month', money(d.month_chars / 1e6 * AZURE_USD_PER_MILLION * 100), `${num(d.month_chars)} characters at $${AZURE_USD_PER_MILLION} per million`)}</div>
-<div class="scroll"><table><tr><th>Order</th><th>Date</th><th>Email</th><th>Price</th><th>Bought</th><th>Left</th><th>Expires</th></tr>
-${d.recent.map(o => `<tr><td>${esc(o.order_no)}</td><td>${date(o.created_at)}</td><td>${esc(o.email)}</td><td>${money(o.subtotal_cents)}</td><td>${num(o.chars)}</td><td>${o.refunded_at ? 'Refunded' : num(left(o))}</td><td>${date(o.expires_at)}</td></tr>`).join('')}
-</table></div></main></body></html>`;
+<div class="scroll"><table><tr><th>Order</th><th>Date</th><th>Email</th><th>Price</th><th>Bought</th><th>Left</th></tr>
+${d.recent.map(o => `<tr><td>${esc(o.order_no)}</td><td>${date(o.created_at)}</td><td>${esc(o.email)}</td><td>${money(o.subtotal_cents)}</td><td>${num(o.chars)}</td><td>${o.refunded_at ? 'Refunded' : num(left(o))}</td></tr>`).join('')}
+</table></div>
+<h2>Voice ratings</h2>
+${(d.ratings || []).length ? `<div class="scroll"><table><tr><th>Voice</th><th>&#128578; Like</th><th>&#128577; Dislike</th><th>Liked</th></tr>
+${d.ratings.map(r => `<tr><td>${esc(r.voice.replace(/Neural$/, '').replace(':DragonHDLatest', ' (Advanced)'))}</td><td>${r.up}</td><td>${r.down}</td><td>${Math.round(100 * r.up / Math.max(1, r.up + r.down))}%</td></tr>`).join('')}
+</table></div>` : '<p>No ratings yet.</p>'}
+</main></body></html>`;
 }

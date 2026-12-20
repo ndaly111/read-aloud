@@ -165,6 +165,19 @@ async function admin(request, env, path) {
   return json({ ok: true, order: moved.order_no, code: moved.code });
 }
 
+// Happy/frowny vote on a premium voice. Stores a salted hash of IP + voice, never the IP.
+const VOICE_ID = /^[a-z]{2}-[A-Z]{2}-[A-Za-z]{2,30}(:DragonHD[A-Za-z]{0,20})?Neural$/;
+async function rating(env, body, ip, request) {
+  const voice = String(body.voice || '');
+  if (!VOICE_ID.test(voice)) return fail('bad_voice', 400);
+  if (body.score !== 1 && body.score !== -1) return fail('bad_score', 400);
+  const source = body.source === 'sample' ? 'sample' : 'reading';
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${env.SERVER_KEY}|${ip}|${voice}`));
+  const who = [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, '0')).join('');
+  await ledger.rate(env, voice, who, body.score, source, request.cf?.country || null);
+  return json({ ok: true });
+}
+
 async function browser(request, env, ctx, url, cors) {
   const ip = request.headers.get('CF-Connecting-IP') || 'none';
   if (url.pathname === '/order' && request.method === 'GET') return order(env, url);
@@ -175,13 +188,14 @@ async function browser(request, env, ctx, url, cors) {
   if (!body || typeof body !== 'object') return fail('bad_json', 400);
   if (url.pathname === '/checkout') return checkout(env, body);
   if (url.pathname === '/forgot') return forgot(env, body, ip, ctx);
+  if (url.pathname === '/rating') return rating(env, body, ip, request);
   const code = await ledger.findCode(env, body.code);
   return code ? json({ ok: true, ...await ledger.balance(env, code.id) }) : fail('unknown_code', 404);
 }
 
 async function route(request, env, ctx, url, cors) {
   const path = url.pathname;
-  if (['/checkout', '/order', '/balance', '/forgot'].includes(path)) return browser(request, env, ctx, url, cors);
+  if (['/checkout', '/order', '/balance', '/forgot', '/rating'].includes(path)) return browser(request, env, ctx, url, cors);
   if (path === '/webhook' && request.method === 'POST') return webhook(request, env);
   if (path === '/admin' || path === '/admin/move') return admin(request, env, path);
   if (['/spend', '/commit', '/release'].includes(path) && request.method === 'POST') {

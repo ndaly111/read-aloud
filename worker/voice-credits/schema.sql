@@ -64,3 +64,15 @@ CREATE TABLE IF NOT EXISTS voice_refunds (
   payment_intent TEXT PRIMARY KEY,
   refunded_at INTEGER NOT NULL
 );
+
+-- Happy/frowny ratings of premium voices (12/20). One row per voice per rater; `who` is a salted
+-- one-way hash of IP + voice (never the IP itself), so a reader can change their vote but not stack votes.
+CREATE TABLE IF NOT EXISTS voice_ratings (
+  voice TEXT NOT NULL,
+  who TEXT NOT NULL,
+  score INTEGER NOT NULL CHECK (score IN (-1, 1)),
+  source TEXT NOT NULL,
+  country TEXT,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (voice, who)
+);

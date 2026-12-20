@@ -163,6 +163,13 @@ export async function moveOrder(env, orderNo, email) {
   return getOrder(env, order.session_id);
 }
 
+export async function rate(env, voice, who, score, source, country) {
+  await env.DB.prepare(`INSERT INTO voice_ratings (voice, who, score, source, country, updated_at)
+      VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+    ON CONFLICT (voice, who) DO UPDATE SET score = ?3, source = ?4, country = ?5, updated_at = ?6`)
+    .bind(voice, who, score, source, country, now()).run();
+}
+
 export async function adminTotals(env) {
   const t = now(), live = liveFlag(env), d = new Date(t * 1000);
   const month = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1) / 1000;
@@ -177,5 +184,7 @@ export async function adminTotals(env) {
     'JOIN voice_batches b ON b.session_id = s.batch_id WHERE s.created_at >= ? AND b.livemode = ?').bind(month, live).first();
   const recent = await env.DB.prepare('SELECT order_no, email, created_at, subtotal_cents, chars, remaining, expires_at, refunded_at ' +
     'FROM voice_batches WHERE livemode = ? ORDER BY created_at DESC LIMIT 25').bind(live).all();
-  return { ...totals, month_chars: spent.chars, recent: recent.results };
+  const ratings = await env.DB.prepare(`SELECT voice, SUM(score = 1) AS up, SUM(score = -1) AS down
+    FROM voice_ratings GROUP BY voice ORDER BY COUNT(*) DESC, voice`).all();
+  return { ...totals, month_chars: spent.chars, recent: recent.results, ratings: ratings.results };
 }

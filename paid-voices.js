@@ -147,6 +147,7 @@
     b.onclick = () => {
       if (sampleId === id) { stopSample(); return; }
       if (sample) sample.pause();
+      noteHeard(id, 'sample');
       sample = new Audio(file);
       sampleId = id;
       const mine = sample;
@@ -155,6 +156,44 @@
       render();
     };
     return b;
+  }
+
+  // "Help us improve the voices": happy/frowny ratings, offered once this browser has heard the voice
+  // (a reading or its sample). Premium voices only; votes are remembered here and can be changed.
+  const HEARD_KEY = 'ra_voice_heard', RATED_KEY = 'ra_voice_ratings';
+  const readJSON = key => { try { return JSON.parse(get(key)) || {}; } catch (_) { return {}; } };
+  function noteHeard(id, source) {
+    const heard = readJSON(HEARD_KEY);
+    if (heard[id] === 'reading' || heard[id] === source) return;
+    heard[id] = source;
+    set(HEARD_KEY, JSON.stringify(heard));
+    render();
+  }
+  function rateRow(id) {
+    const heard = readJSON(HEARD_KEY)[id];
+    if (!heard) return null;
+    const mine = readJSON(RATED_KEY)[id];
+    const row = document.createElement('span');
+    row.className = 'paid-rate';
+    row.append(mine ? 'Thanks for rating ' + nameOf(id) + '! ' : 'Help us improve the voices: how does ' + nameOf(id) + ' sound? ');
+    for (const [score, face, label] of [[1, '🙂', 'I like this voice'], [-1, '🙁', "I don't like this voice"]]) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'paid-face';
+      b.textContent = face;
+      b.setAttribute('aria-label', label);
+      b.setAttribute('aria-pressed', String(mine === score));
+      b.onclick = () => {
+        const rated = readJSON(RATED_KEY);
+        rated[id] = score;
+        set(RATED_KEY, JSON.stringify(rated));
+        render();
+        fetch(CREDITS_API + '/rating', { method: 'POST', headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ voice: id, score, source: heard === 'sample' ? 'sample' : 'reading' }) }).catch(() => {});
+      };
+      row.append(b);
+    }
+    return row;
   }
 
   function link(text) {
@@ -212,6 +251,8 @@
       }
     }
     if (code() && balanceState === 'ok') parts.push(' ', codeLink('Change code'));
+    const rating = rateRow(id);
+    if (rating) parts.push(rating);
     el.replaceChildren(...parts.map(p => typeof p === 'string' ? document.createTextNode(p) : p));
     el.classList.toggle('paid-soon', soon);
   }
@@ -293,7 +334,7 @@
   function noteUnknownCode() { balance = null; balanceState = 'unknown_code'; render(); }
 
   globalThis.paidVoices = {
-    ready, isPaid, code, cost, billable, render, noteRemaining, noteUnknownCode, refreshBalance, stopSample,
+    ready, isPaid, code, cost, billable, render, noteRemaining, noteUnknownCode, refreshBalance, stopSample, noteHeard,
     shown: () => available,
     endpoint: VOICE_API,
     buyPage: BUY_PAGE,

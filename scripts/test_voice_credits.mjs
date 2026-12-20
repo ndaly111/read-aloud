@@ -394,6 +394,26 @@ test('admin can read the summary and move a lost order to a new code', async () 
   assert.deepEqual((await s.spend(fresh, 5000, 'x')).data, { ok: true, charged: false, remaining: 50000 });   // old reading stays paid
 });
 
+test('voice ratings: one changeable vote per voice per visitor, hashed, shown to admin', async () => {
+  const s = setup();
+  const vote = (voice, score, ip = '192.0.2.1', extra = {}) =>
+    s.call('/rating', { body: { voice, score, source: 'reading', ...extra }, headers: { 'CF-Connecting-IP': ip } });
+  assert.equal((await vote('hi-IN-AartiNeural', 1)).status, 200);
+  assert.equal((await vote('hi-IN-AartiNeural', -1)).status, 200);             // same visitor changes their mind
+  assert.equal((await vote('hi-IN-AartiNeural', -1, '192.0.2.9')).status, 200);
+  assert.equal((await vote('en-GB-Sonia:DragonHDLatestNeural', 1, '192.0.2.9', { source: 'sample' })).status, 200);
+  assert.equal((await vote('../etc', 1)).status, 400);
+  assert.equal((await vote('hi-IN-AartiNeural', 5)).status, 400);
+  assert.equal((await s.call('/rating', { body: { voice: 'hi-IN-AartiNeural', score: 1 }, headers: { Origin: 'https://evil.example' } })).status, 403);
+  const rows = s.db.prepare('SELECT voice, who, score, source FROM voice_ratings ORDER BY voice, score').all();
+  assert.equal(rows.length, 3);
+  assert.deepEqual(rows.filter(r => r.voice === 'hi-IN-AartiNeural').map(r => r.score), [-1, -1]);
+  assert.ok(rows.every(r => /^[0-9a-f]{64}$/.test(r.who) && !r.who.includes('192')), 'only a hash is stored');
+  assert.equal(rows.find(r => r.voice.startsWith('en-GB')).source, 'sample');
+  const page = await s.call('/admin', { method: 'GET', headers: { authorization: 'Basic ' + btoa('nick:admin-key') } });
+  assert.ok(page.text.includes('Voice ratings') && page.text.includes('hi-IN-Aarti') && page.text.includes('Sonia (Advanced)'));
+});
+
 test('browser calls are limited to the site', async () => {
   const s = setup();
   const pre = await s.call('/balance', { method: 'OPTIONS' });

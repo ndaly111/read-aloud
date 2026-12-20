@@ -1424,6 +1424,7 @@ async function useTimedNeuralSpeech(voiceId) {
       const via = seg.paidFellBack ? ' · free voice' : seg.engine === 'premium' ? ''
         : seg.engine && seg.engine !== 'edge' ? ' · backup voice' : '';
       setStatus((segments.length > 1 ? `Playing (${timed.i + 1}/${segments.length})...` : 'Playing...') + via);
+      if (seg.engine === 'premium') globalThis.paidVoices?.noteHeard(voiceId.slice(PAID_PREFIX.length), 'reading');
       await playTimedSegment(seg, startAt);
       if (!ownsSession()) return;
       if (timed.seekChar != null) continue; // a click interrupted playback — re-route
