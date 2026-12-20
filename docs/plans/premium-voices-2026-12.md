@@ -159,6 +159,7 @@ each with a sample clip; check whether Azure speaking styles (e.g. cheerful) are
   network) -> the rest of the reading uses a same-locale, same-gender free voice (Sonia -> Hollie) with a
   notice; a new Start tries the paid voice again. Paid readings prefetch only the next segment (each fetch is
   charged). Paid MP3s are saved at normal speed (no rate-baked paid endpoint).
-- Naming clash to settle at launch: the site already calls the free Edge voices "Premium Voices"; the paid ones
-  are labelled "Paid voices" in the menu for now.
+- Voice tier names (Nick 12/19): Standard = free Edge voices, Basic = device/browser voices, Premium = paid
+  standard Azure voices, Advanced Premium = paid HD voices (menu shows e.g. "Sonia Advanced (UK)"). Menu order:
+  Standard (free), Premium, Advanced Premium, Basic. Old "Latest updates" entries keep their wording.
 - E2E: claude-rc/tmp/ra_paid_e2e.py (py -3.12; fakes voice server + Worker; 29 checks).

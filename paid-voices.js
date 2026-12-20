@@ -59,7 +59,7 @@
     // HD ids look like en-GB-Sonia:DragonHDLatestNeural; the catalog name is long, so build our own.
     const base = (v.tier === 'hd' && id.split(':')[0].split('-').slice(2).join('-')) || v.name;
     const region = v.locale.startsWith('en-') ? ({ GB: ' (UK)', US: ' (US)' })[v.locale.slice(3)] || '' : '';
-    return base + (v.tier === 'hd' ? ' HD' : '') + region + ' - ' + v.gender;
+    return base + (v.tier === 'hd' ? ' Advanced' : '') + region + ' - ' + v.gender;
   }
   const nameOf = id => catalog[id] ? label(id).replace(/ - .*$/, '') : 'This voice';
 
@@ -148,7 +148,7 @@
     const need = text.trim() ? cost(id, text) : 0;
     const perChar = rate > 1 ? ' ' + name + ' uses ' + rate + ' characters of credit per character.' : '';
     if (!code()) {
-      parts.push(name + ' is a paid voice — buy listening time, then press Start.' + perChar + ' ', link('Get listening time'));
+      parts.push(name + ' is a premium voice — buy listening time, then press Start.' + perChar + ' ', link('Get listening time'));
     } else if (balanceState === 'loading' || balanceState === 'none') {
       parts.push('Checking your listening time…');
     } else if (balanceState === 'unknown_code') {
@@ -204,6 +204,6 @@
     info: id => catalog[id] || null,
     voicesFor: lang => Object.keys(catalog)
       .filter(id => catalog[id].locale.slice(0, 2) === lang)
-      .map(id => ({ value: 'paid:' + id, label: label(id) })),
+      .map(id => ({ value: 'paid:' + id, label: label(id), tier: catalog[id].tier === 'hd' ? 'hd' : 'standard' })),
   };
 })();

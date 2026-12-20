@@ -749,7 +749,7 @@ function populateVoiceSel() {
 
   if (apiAvailable && neuralVoices.length) {
     const neuralGroup = document.createElement('optgroup');
-    neuralGroup.label = 'Premium Voices';
+    neuralGroup.label = 'Standard voices (free)';
 
     neuralVoices.forEach(v => {
       const opt = document.createElement('option');
@@ -764,16 +764,18 @@ function populateVoiceSel() {
   // Paid voices (listening time bought on premium-voices.html). They need the
   // free voices too, as the fallback when a paid reading can't continue.
   const paid = apiAvailable && globalThis.paidVoices?.shown() ? globalThis.paidVoices.voicesFor(lang) : [];
-  if (paid.length) {
+  [['standard', 'Premium voices'], ['hd', 'Advanced Premium voices']].forEach(([tier, label]) => {
+    const list = paid.filter(v => v.tier === tier);
+    if (!list.length) return;
     const paidGroup = document.createElement('optgroup');
-    paidGroup.label = 'Paid voices (listening time)';
-    paid.forEach(v => paidGroup.appendChild(new Option(v.label, v.value)));
+    paidGroup.label = label;
+    list.forEach(v => paidGroup.appendChild(new Option(v.label, v.value)));
     voiceSel.appendChild(paidGroup);
-  }
+  });
 
   // Add browser voices - always available as fallback (limit to 5)
   const browserGroup = document.createElement('optgroup');
-  browserGroup.label = apiAvailable ? 'Offline voices (this device)' : 'Voices on this device';
+  browserGroup.label = 'Basic voices (this device, works offline)';
 
   const defaultOpt = document.createElement('option');
   defaultOpt.value = 'browser:-1';
@@ -829,10 +831,11 @@ function updateVoiceStatus() {
   const indicator = document.getElementById('voice-type-indicator');
   if (indicator) {
     if (voiceType === 'neural' || voiceType === 'paid') {
-      indicator.textContent = voiceType === 'paid' ? 'Paid' : 'Premium';
+      indicator.textContent = voiceType !== 'paid' ? 'Standard'
+        : globalThis.paidVoices?.info(splitVoiceValue(voiceSel.value)[1])?.tier === 'hd' ? 'Advanced Premium' : 'Premium';
       indicator.className = 'voice-indicator voice-indicator--premium';
     } else {
-      indicator.textContent = 'Browser';
+      indicator.textContent = 'Basic';
       indicator.className = 'voice-indicator voice-indicator--browser';
     }
   }
@@ -872,8 +875,8 @@ function startSpeak() {
   if (voiceType === 'paid') {
     // Nothing to spend: say so up front instead of starting in a different voice.
     const pv = globalThis.paidVoices;
-    const problem = !pv?.code() ? `${pv?.name(rawVoiceId) || 'This voice'} is a paid voice. Buy listening time (link under the voice menu), or pick a free voice.`
-      : pv.noTimeLeft() ? 'You have no listening time left. Buy more (link under the voice menu), or pick a free voice.'
+    const problem = !pv?.code() ? `${pv?.name(rawVoiceId) || 'This voice'} is a premium voice. Buy listening time (link under the voice menu), or pick a free Standard voice.`
+      : pv.noTimeLeft() ? 'You have no listening time left. Buy more (link under the voice menu), or pick a free Standard voice.'
       : null;
     if (problem) {
       showError(problem);
@@ -1051,13 +1054,13 @@ function paidFallbackNotice(voiceId, free, error) {
   const freeName = (Object.values(NEURAL_VOICES).flat().find(v => v.id === free)?.name || 'a free voice').replace(/ \(.*\)$/, '');
   if (error.code === 'not_enough' || error.code === 'no_code') {
     if (error.code === 'not_enough') pv?.noteRemaining(Number(error.remaining) || 0);
-    return `Your listening time ran out, so ${freeName} (free) is reading the rest. Buy more time to keep ${paidName}.`;
+    return `Your listening time ran out, so ${freeName} (free Standard voice) is reading the rest. Buy more time to keep ${paidName}.`;
   }
   if (error.code === 'unknown_code') {
     pv?.noteUnknownCode();
-    return `The code saved in this browser no longer works, so ${freeName} (free) is reading the rest.`;
+    return `The code saved in this browser no longer works, so ${freeName} (free Standard voice) is reading the rest.`;
   }
-  return `${paidName} isn't available right now, so ${freeName} (free) is reading the rest. Your place and your listening time are safe.`;
+  return `${paidName} isn't available right now, so ${freeName} (free Standard voice) is reading the rest. Your place and your listening time are safe.`;
 }
 
 async function fetchPaidOrFree(seg, voiceId, label) {
@@ -1435,7 +1438,7 @@ async function useTimedNeuralSpeech(voiceId) {
     stopSilentKeepAlive();
     setMediaPlaybackState('none');
     setStatus('Voice unavailable — press Start to retry.');
-    showError('The selected premium voice is temporarily unavailable. Your place is saved.');
+    showError('The selected voice is temporarily unavailable. Your place is saved.');
     updateControls();
   }
 }
@@ -1715,7 +1718,7 @@ async function useNeuralSpeechLegacy(voiceId) {
     }
 
     setStatus('Switching to browser voice...');
-    showError(`Premium voice error: ${error.message}. Using browser voice.`);
+    showError(`Voice error: ${error.message}. Using a Basic voice.`);
     await new Promise(r => setTimeout(r, 2000));
     clearError();
 
@@ -2486,7 +2489,7 @@ async function downloadMp3() {
     a.click();
     globalThis.readerDiagnostics?.record('export_finish', '', reading.diagnosticId, { export_type: 'mp3' });
     setTimeout(() => URL.revokeObjectURL(url), 5000);
-    if (!isSpeaking) setStatus(naturalOnly ? 'MP3 ready (paid voices are saved at normal speed)' : 'MP3 ready');
+    if (!isSpeaking) setStatus(naturalOnly ? 'MP3 ready (premium voices are saved at normal speed)' : 'MP3 ready');
   } catch (e) {
     if (isCurrent()) {
       showError(`Couldn't prepare the MP3 — try again in a moment.`);
