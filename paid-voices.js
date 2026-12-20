@@ -11,7 +11,7 @@
   const BUY_PAGE = '/premium-voices.html';
   // Off until launch. Before then, /?paidvoices=1 turns the preview on in this browser
   // (remembered) and /?paidvoices=0 turns it off again.
-  const LAUNCHED = false;
+  const LAUNCHED = true;
   const PREVIEW_KEY = 'ra_paid_preview';
   const LOW_MINUTES = 10;
 
