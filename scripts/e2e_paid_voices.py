@@ -296,7 +296,7 @@ with sync_playwright() as p:
     page.check('[data-pack="385k"]')
     page.click("#pv-advanced")
     adv = choices.all_text_contents()
-    check("buying page: 14 premium + 5 advanced", len(prem) == 14 and len(adv) == 5)
+    check("buying page: 30 premium + 21 advanced", len(prem) == 30 and len(adv) == 21, f"{len(prem)} {len(adv)}")
     check("tier keeps Sonia, stops playback and changes clip",
           page.get_attribute("#pv-play", "aria-label") == "Play Sonia" and
           "sonia-dragon" in page.input_value("#pv-voices"))

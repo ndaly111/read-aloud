@@ -113,6 +113,134 @@
    "tier": "standard",
    "rate": 1
   },
+  "it-IT-BenignoNeural": {
+   "name": "Benigno",
+   "gender": "Male",
+   "locale": "it-IT",
+   "locale_name": "Italian (Italy)",
+   "tier": "standard",
+   "rate": 1
+  },
+  "es-ES-AbrilNeural": {
+   "name": "Abril",
+   "gender": "Female",
+   "locale": "es-ES",
+   "locale_name": "Spanish (Spain)",
+   "tier": "standard",
+   "rate": 1
+  },
+  "es-ES-DarioNeural": {
+   "name": "Dario",
+   "gender": "Male",
+   "locale": "es-ES",
+   "locale_name": "Spanish (Spain)",
+   "tier": "standard",
+   "rate": 1
+  },
+  "es-MX-BeatrizNeural": {
+   "name": "Beatriz",
+   "gender": "Female",
+   "locale": "es-MX",
+   "locale_name": "Spanish (Mexico)",
+   "tier": "standard",
+   "rate": 1
+  },
+  "es-MX-CecilioNeural": {
+   "name": "Cecilio",
+   "gender": "Male",
+   "locale": "es-MX",
+   "locale_name": "Spanish (Mexico)",
+   "tier": "standard",
+   "rate": 1
+  },
+  "pt-BR-ThalitaNeural": {
+   "name": "Thalita",
+   "gender": "Female",
+   "locale": "pt-BR",
+   "locale_name": "Portuguese (Brazil)",
+   "tier": "standard",
+   "rate": 1
+  },
+  "pt-BR-FabioNeural": {
+   "name": "Fabio",
+   "gender": "Male",
+   "locale": "pt-BR",
+   "locale_name": "Portuguese (Brazil)",
+   "tier": "standard",
+   "rate": 1
+  },
+  "pt-PT-FernandaNeural": {
+   "name": "Fernanda",
+   "gender": "Female",
+   "locale": "pt-PT",
+   "locale_name": "Portuguese (Portugal)",
+   "tier": "standard",
+   "rate": 1
+  },
+  "zh-CN-XiaochenNeural": {
+   "name": "Xiaochen",
+   "gender": "Female",
+   "locale": "zh-CN",
+   "locale_name": "Chinese (Mandarin, Simplified)",
+   "tier": "standard",
+   "rate": 1
+  },
+  "zh-CN-YunfengNeural": {
+   "name": "Yunfeng",
+   "gender": "Male",
+   "locale": "zh-CN",
+   "locale_name": "Chinese (Mandarin, Simplified)",
+   "tier": "standard",
+   "rate": 1
+  },
+  "ja-JP-AoiNeural": {
+   "name": "Aoi",
+   "gender": "Female",
+   "locale": "ja-JP",
+   "locale_name": "Japanese (Japan)",
+   "tier": "standard",
+   "rate": 1
+  },
+  "ja-JP-DaichiNeural": {
+   "name": "Daichi",
+   "gender": "Male",
+   "locale": "ja-JP",
+   "locale_name": "Japanese (Japan)",
+   "tier": "standard",
+   "rate": 1
+  },
+  "ko-KR-JiMinNeural": {
+   "name": "JiMin",
+   "gender": "Female",
+   "locale": "ko-KR",
+   "locale_name": "Korean (Korea)",
+   "tier": "standard",
+   "rate": 1
+  },
+  "ko-KR-BongJinNeural": {
+   "name": "BongJin",
+   "gender": "Male",
+   "locale": "ko-KR",
+   "locale_name": "Korean (Korea)",
+   "tier": "standard",
+   "rate": 1
+  },
+  "hi-IN-AartiNeural": {
+   "name": "Aarti",
+   "gender": "Female",
+   "locale": "hi-IN",
+   "locale_name": "Hindi (India)",
+   "tier": "standard",
+   "rate": 1
+  },
+  "hi-IN-ArjunNeural": {
+   "name": "Arjun",
+   "gender": "Male",
+   "locale": "hi-IN",
+   "locale_name": "Hindi (India)",
+   "tier": "standard",
+   "rate": 1
+  },
   "en-GB-Sonia:DragonHDLatestNeural": {
    "name": "Sonia Dragon HD Latest HD",
    "gender": "Female",
@@ -150,6 +278,134 @@
    "gender": "Female",
    "locale": "en-US",
    "locale_name": "English (United States)",
+   "tier": "hd",
+   "rate": 1.5
+  },
+  "fr-FR-Vivienne:DragonHDLatestNeural": {
+   "name": "Vivienne Dragon HD Latest HD",
+   "gender": "Female",
+   "locale": "fr-FR",
+   "locale_name": "French (France)",
+   "tier": "hd",
+   "rate": 1.5
+  },
+  "fr-FR-Remy:DragonHDLatestNeural": {
+   "name": "Remy Dragon HD Latest HD",
+   "gender": "Male",
+   "locale": "fr-FR",
+   "locale_name": "French (France)",
+   "tier": "hd",
+   "rate": 1.5
+  },
+  "de-DE-Seraphina:DragonHDLatestNeural": {
+   "name": "Seraphina Dragon HD Latest HD",
+   "gender": "Female",
+   "locale": "de-DE",
+   "locale_name": "German (Germany)",
+   "tier": "hd",
+   "rate": 1.5
+  },
+  "de-DE-Florian:DragonHDLatestNeural": {
+   "name": "Florian Dragon HD Latest HD",
+   "gender": "Male",
+   "locale": "de-DE",
+   "locale_name": "German (Germany)",
+   "tier": "hd",
+   "rate": 1.5
+  },
+  "it-IT-Isabella:DragonHDLatestNeural": {
+   "name": "Isabella Dragon HD Latest HD",
+   "gender": "Female",
+   "locale": "it-IT",
+   "locale_name": "Italian (Italy)",
+   "tier": "hd",
+   "rate": 1.5
+  },
+  "it-IT-Alessio:DragonHDLatestNeural": {
+   "name": "Alessio Dragon HD Latest HD",
+   "gender": "Male",
+   "locale": "it-IT",
+   "locale_name": "Italian (Italy)",
+   "tier": "hd",
+   "rate": 1.5
+  },
+  "es-ES-Ximena:DragonHDLatestNeural": {
+   "name": "Ximena Dragon HD Latest HD",
+   "gender": "Female",
+   "locale": "es-ES",
+   "locale_name": "Spanish (Spain)",
+   "tier": "hd",
+   "rate": 1.5
+  },
+  "es-ES-Tristan:DragonHDLatestNeural": {
+   "name": "Tristan Dragon HD Latest HD",
+   "gender": "Male",
+   "locale": "es-ES",
+   "locale_name": "Spanish (Spain)",
+   "tier": "hd",
+   "rate": 1.5
+  },
+  "pt-BR-Thalita:DragonHDLatestNeural": {
+   "name": "Thalita Dragon HD Latest HD",
+   "gender": "Female",
+   "locale": "pt-BR",
+   "locale_name": "Portuguese (Brazil)",
+   "tier": "hd",
+   "rate": 1.5
+  },
+  "pt-BR-Macerio:DragonHDLatestNeural": {
+   "name": "Macerio Dragon HD Latest HD",
+   "gender": "Male",
+   "locale": "pt-BR",
+   "locale_name": "Portuguese (Brazil)",
+   "tier": "hd",
+   "rate": 1.5
+  },
+  "zh-CN-Xiaochen:DragonHDLatestNeural": {
+   "name": "Xiaochen Dragon HD Latest HD",
+   "gender": "Female",
+   "locale": "zh-CN",
+   "locale_name": "Chinese (Mandarin, Simplified)",
+   "tier": "hd",
+   "rate": 1.5
+  },
+  "zh-CN-Yunfan:DragonHDLatestNeural": {
+   "name": "Yunfan Dragon HD Latest HD",
+   "gender": "Male",
+   "locale": "zh-CN",
+   "locale_name": "Chinese (Mandarin, Simplified)",
+   "tier": "hd",
+   "rate": 1.5
+  },
+  "ja-JP-Nanami:DragonHDLatestNeural": {
+   "name": "Nanami Dragon HD Latest HD",
+   "gender": "Female",
+   "locale": "ja-JP",
+   "locale_name": "Japanese (Japan)",
+   "tier": "hd",
+   "rate": 1.5
+  },
+  "ja-JP-Masaru:DragonHDLatestNeural": {
+   "name": "Masaru Dragon HD Latest HD",
+   "gender": "Male",
+   "locale": "ja-JP",
+   "locale_name": "Japanese (Japan)",
+   "tier": "hd",
+   "rate": 1.5
+  },
+  "ko-KR-SunHi:DragonHDLatestNeural": {
+   "name": "SunHi Dragon HD Latest HD",
+   "gender": "Female",
+   "locale": "ko-KR",
+   "locale_name": "Korean (Korea)",
+   "tier": "hd",
+   "rate": 1.5
+  },
+  "ko-KR-Hyunsu:DragonHDLatestNeural": {
+   "name": "Hyunsu Dragon HD Latest HD",
+   "gender": "Male",
+   "locale": "ko-KR",
+   "locale_name": "Korean (Korea)",
    "tier": "hd",
    "rate": 1.5
   }

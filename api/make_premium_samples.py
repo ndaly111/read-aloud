@@ -31,6 +31,29 @@ SAMPLES = {
     "it": ("Ciao, sono {name}. Ecco come suono su Read-Aloud. Incolla un articolo, il capitolo di un libro o i "
            "tuoi appunti, e te li leggo alla velocità che preferisci, mentre ogni parola si illumina sullo "
            "schermo. È un modo comodo per affrontare una lettura lunga."),
+    "es": ("Hola, soy {name}. Así sueno en Read-Aloud. Pega un artículo, el capítulo de un libro o tus propias notas, "
+           "y te lo leo a la velocidad que prefieras, mientras cada palabra se ilumina en la pantalla. "
+           "Es una forma cómoda de disfrutar de una lectura larga."),
+    "pt": ("Olá, eu sou {name}. É assim que eu soo no Read-Aloud. Cole um artigo, o capítulo de um livro ou as suas "
+           "anotações, e eu leio para você na velocidade que preferir, enquanto cada palavra se destaca na tela. "
+           "É um jeito confortável de encarar uma leitura longa."),
+    "zh": ("你好，我是{name}。这就是我在 Read-Aloud 上的声音。粘贴一篇文章、一本书的章节或你自己的笔记，"
+           "我会按照你喜欢的速度为你朗读，每个词都会在屏幕上同步高亮。这是轻松读完长篇内容的好方法。"),
+    "ja": ("こんにちは、{name}です。これが Read-Aloud での私の声です。記事や本の一章、ご自分のメモを貼り付けると、"
+           "お好みの速さで読み上げます。読んでいる言葉は画面上でハイライトされます。長い文章も気軽に楽しめます。"),
+    "ko": ("안녕하세요, 저는 {name}입니다. Read-Aloud에서 제 목소리는 이렇습니다. 기사나 책의 한 장, 직접 쓴 메모를 "
+           "붙여 넣으면 원하는 속도로 읽어 드리고, 읽는 단어가 화면에 하나씩 표시됩니다. 긴 글도 편하게 들을 수 있어요."),
+    "hi": ("नमस्ते, मेरा नाम {name} है। Read-Aloud पर मेरी आवाज़ ऐसी है। कोई लेख, किताब का अध्याय या अपने नोट्स पेस्ट "
+           "कीजिए, और वे आपकी पसंद की गति से पढ़कर सुनाए जाएँगे, जबकि हर शब्द स्क्रीन पर चमकता रहेगा। "
+           "लंबा पढ़ना भी आसान हो जाता है।"),
+}
+
+# How each voice says its own name in its language (romanized ids read oddly in CJK/Hindi).
+NATIVE_NAMES = {
+    "Xiaochen": "晓辰", "Yunfeng": "云枫", "Yunfan": "云帆",
+    "Aoi": "アオイ", "Daichi": "ダイチ", "Nanami": "ナナミ", "Masaru": "マサル",
+    "JiMin": "지민", "BongJin": "봉진", "SunHi": "선히", "Hyunsu": "현수",
+    "Aarti": "आरती", "Arjun": "अर्जुन",
 }
 
 
@@ -59,7 +82,8 @@ def main() -> int:
             continue
         path = OUT / f"{slug(voice_id)}.mp3"
         if force or not path.exists():
-            text = SAMPLES[lang].format(name=short_name(voice_id, info))
+            name = short_name(voice_id, info)
+            text = SAMPLES[lang].format(name=NATIVE_NAMES.get(name, name))
             result = premium_engine.azure_synthesize(text, voice_id)
             path.write_bytes(result["audio"])
             billed += premium_engine.billable_chars(text) * int(info.get("rate", 1))

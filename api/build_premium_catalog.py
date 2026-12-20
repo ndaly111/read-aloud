@@ -44,10 +44,27 @@ STANDARD = [
     "en-GB-SoniaNeural", "en-GB-LibbyNeural", "en-GB-RyanNeural", "en-GB-ThomasNeural",
     "en-US-DavisNeural", "en-US-JaneNeural", "en-US-JasonNeural", "en-US-NancyNeural", "en-US-SaraNeural",
     "fr-FR-DeniseNeural", "fr-FR-HenriNeural", "it-IT-ElsaNeural", "de-DE-KatjaNeural", "de-DE-ConradNeural",
+    # Other site languages (Nick 12/20): a female + male per main accent, none free on Edge.
+    "it-IT-BenignoNeural",
+    "es-ES-AbrilNeural", "es-ES-DarioNeural", "es-MX-BeatrizNeural", "es-MX-CecilioNeural",
+    "pt-BR-ThalitaNeural", "pt-BR-FabioNeural", "pt-PT-FernandaNeural",
+    "zh-CN-XiaochenNeural", "zh-CN-YunfengNeural",
+    "ja-JP-AoiNeural", "ja-JP-DaichiNeural",
+    "ko-KR-JiMinNeural", "ko-KR-BongJinNeural",
+    "hi-IN-AartiNeural", "hi-IN-ArjunNeural",
 ]
 HD = [
     "en-GB-Sonia:DragonHDLatestNeural", "en-GB-Ryan:DragonHDLatestNeural",
     "en-US-Davis:DragonHDLatestNeural", "en-US-Jane:DragonHDLatestNeural", "en-US-Ava:DragonHDLatestNeural",
+    # Other languages (12/20). Plain DragonHDLatest only (same HD meter); no Flash/Omni variants.
+    "fr-FR-Vivienne:DragonHDLatestNeural", "fr-FR-Remy:DragonHDLatestNeural",
+    "de-DE-Seraphina:DragonHDLatestNeural", "de-DE-Florian:DragonHDLatestNeural",
+    "it-IT-Isabella:DragonHDLatestNeural", "it-IT-Alessio:DragonHDLatestNeural",
+    "es-ES-Ximena:DragonHDLatestNeural", "es-ES-Tristan:DragonHDLatestNeural",
+    "pt-BR-Thalita:DragonHDLatestNeural", "pt-BR-Macerio:DragonHDLatestNeural",
+    "zh-CN-Xiaochen:DragonHDLatestNeural", "zh-CN-Yunfan:DragonHDLatestNeural",
+    "ja-JP-Nanami:DragonHDLatestNeural", "ja-JP-Masaru:DragonHDLatestNeural",
+    "ko-KR-SunHi:DragonHDLatestNeural", "ko-KR-Hyunsu:DragonHDLatestNeural",
 ]
 HD_RATE = 1.5
 

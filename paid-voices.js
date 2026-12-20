@@ -58,7 +58,9 @@
     const v = catalog[id];
     // HD ids look like en-GB-Sonia:DragonHDLatestNeural; the catalog name is long, so build our own.
     const base = (v.tier === 'hd' && id.split(':')[0].split('-').slice(2).join('-')) || v.name;
-    const region = v.locale.startsWith('en-') ? ({ GB: ' (UK)', US: ' (US)' })[v.locale.slice(3)] || '' : '';
+    // Accent label where a language has more than one in the menu.
+    const region = ({ 'en-GB': ' (UK)', 'en-US': ' (US)', 'es-ES': ' (Spain)', 'es-MX': ' (Mexico)',
+      'pt-BR': ' (Brazil)', 'pt-PT': ' (Portugal)' })[v.locale] || '';
     return base + (v.tier === 'hd' ? ' Advanced' : '') + region + ' - ' + v.gender;
   }
   const nameOf = id => catalog[id] ? label(id).replace(/ - .*$/, '') : 'This voice';

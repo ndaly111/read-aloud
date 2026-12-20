@@ -237,7 +237,9 @@
 
   // One shared player for the full-length files in audio/samples/samples.js.
   (function samples() {
-    const languages = { 'en-GB': 'English (UK)', 'en-US': 'English (US)', 'fr-FR': 'French', 'de-DE': 'German', 'it-IT': 'Italian' };
+    const languages = { 'en-GB': 'English (UK)', 'en-US': 'English (US)', 'fr-FR': 'French', 'de-DE': 'German', 'it-IT': 'Italian',
+      'es-ES': 'Spanish (Spain)', 'es-MX': 'Spanish (Mexico)', 'pt-BR': 'Portuguese (Brazil)', 'pt-PT': 'Portuguese (Portugal)',
+      'zh-CN': 'Chinese (Mandarin)', 'ja-JP': 'Japanese', 'ko-KR': 'Korean', 'hi-IN': 'Hindi' };
     const voices = [];
     for (const [id, file] of Object.entries(window.RA_VOICE_SAMPLES || {})) {
       const match = id.split(':')[0].match(/^([a-z]{2}-[A-Z]{2})-(.+?)(Neural)?$/);

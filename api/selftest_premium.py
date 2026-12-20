@@ -163,7 +163,7 @@ def run_checks(client):
     print("Catalog and billing")
     std = [k for k, v in pe.PREMIUM_VOICES.items() if v.get("tier") == "standard"]
     hd = [k for k, v in pe.PREMIUM_VOICES.items() if v.get("tier") == "hd"]
-    check("catalog: 14 standard + 5 HD", (len(std), len(hd)) == (14, 5), f"{len(std)} + {len(hd)}")
+    check("catalog: 30 standard + 21 HD (12/20 languages)", (len(std), len(hd)) == (30, 21), f"{len(std)} + {len(hd)}")
     check("all December retirements are in it", all(v in pe.PREMIUM_VOICES for v in tts_server.RETIRED_VOICES))
     check("a free Edge voice can't be bought", post(client, text, voice="premium:en-US-AriaNeural").status_code == 400)
     check("CJK billed as Azure bills it (x2)", pe.billable_chars("你好，世界。Hi") == 14)
