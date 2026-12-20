@@ -59,6 +59,18 @@ body { background: var(--paper); }
 #ra-layout .pack:has(:checked) { background: var(--sheet); box-shadow: inset 3px 0 var(--red); font-weight: 600; }
 #ra-layout .price { display: flex; align-items: center; gap: 10px; font: 550 19px var(--font-display); }
 #ra-layout input[type="radio"] { padding: 0; margin: 0; height: 17px; width: 17px; flex: none; accent-color: var(--red); }
+/* After checkout: one clear "you're done, here's what next" screen instead of the shop. */
+.pv-is-done #ra-layout :is(.intro, .columns, #pvMine, #pvStatus) { display: none; }
+#ra-layout .done { padding: 26px 0 8px; outline: none; }
+#ra-layout .done .caps { color: var(--red); }
+#ra-layout .done h1 { margin: 6px 0 10px; }
+#ra-layout .done-lead { font-size: 19px; max-width: 40em; }
+#ra-layout .done-go { max-width: 420px; text-decoration: none; margin: 22px 0 18px; }
+#ra-layout .done-steps { padding-left: 1.3em; max-width: 40em; display: grid; gap: 8px; }
+#ra-layout .done-steps li::before { content: none; }
+#ra-layout .done-steps code { font: 600 15px var(--font-mono); }
+#ra-layout .done-steps .link { min-height: 0; }
+#ra-layout #pvDoneMore { margin-top: 14px; }
 #ra-layout .buy { margin-top: 16px; display: flex; align-items: center; justify-content: center; gap: 14px; color: var(--cream); background: var(--hot); font-size: 17px; font-weight: 600; width: 100%; min-height: 49px; box-shadow: 3px 3px 0 var(--dark); padding: 8px; }
 #ra-layout .fine { font-size: 13px; color: var(--sub); text-align: center; margin-top: 11px; }
 #ra-layout .questions { margin-top: 26px; border-top: 2px solid var(--ink); }

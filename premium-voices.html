@@ -6,7 +6,6 @@
 <link rel="canonical" href="https://read-aloud.com/premium-voices.html">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="description" content="Buy listening time for Sonia and other premium voices on Read-Aloud. No account and no subscription.">
-<!-- Not launched: remove this line when premium voices go live. -->
   <script>
     // Back from Stripe: take the order id out of the address before analytics can record it.
     (function () {
@@ -18,7 +17,7 @@
     })();
   </script>
   <link rel="stylesheet" href="/styles.css">
-  <link rel="stylesheet" href="/premium-voices.css?v=20261220c">
+  <link rel="stylesheet" href="/premium-voices.css?v=20261220f">
   <script src="/cookie-consent.js" defer></script>
 </head>
 
@@ -31,6 +30,20 @@
   </header>
   <main>
     <noscript>Enable JavaScript to play samples, use a code or buy credits.</noscript>
+    <section class="done" id="pvDone" aria-labelledby="pvDoneTitle" tabindex="-1" hidden>
+      <p class="caps" id="pvDoneKicker">Thank you!</p>
+      <h1 id="pvDoneTitle">Finishing up…</h1>
+      <p class="done-lead" id="pvDoneLead">Your payment went through. Getting your listening time ready.</p>
+      <div id="pvDoneReady" hidden>
+        <a class="buy done-go" id="pvDoneGo" href="/?voice=paid:en-GB-SoniaNeural"><span>Start listening with Sonia</span><span aria-hidden="true">→</span></a>
+        <ol class="done-steps">
+          <li>Your code is already saved on this device, so there is nothing to type.</li>
+          <li>In the reader, paste your text and press Start. Sonia is already picked, and you can switch to any Premium voice.</li>
+          <li>To listen on another device, open this page there, tap “Use a code” and enter <code id="pvDoneCode"></code> <button class="link" id="pvDoneCopy">Copy</button>. We have also emailed it to you.</li>
+        </ol>
+      </div>
+      <button class="link" id="pvDoneMore" hidden>Buy more time or hear other voices</button>
+    </section>
     <p class="info status" id="pvStatus" role="status"></p>
     <section class="info" id="pvMine" aria-label="Your credits" hidden>
       <div class="flex">
@@ -170,7 +183,7 @@
 
 <script src="/audio/samples/samples.js?v=20261219a"></script>
 <script src="/audio/samples/waveforms.js?v=20261220c"></script>
-<script src="/premium-voices.js?v=20261220c"></script>
+<script src="/premium-voices.js?v=20261220f"></script>
 <script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=pvTurnstileReady" async defer></script>
 </body>
 </html>

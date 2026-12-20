@@ -133,7 +133,7 @@ with sync_playwright() as p:
     ctx = browser.new_context(); ctx.route("**/*", handle); page = ctx.new_page()
     page.goto(base); page.wait_for_function("[...document.getElementById('voice').options].some(o => o.value.startsWith('neural:'))")
     page.wait_for_timeout(800)
-    check("no paid voices before launch", not any(v.startswith("paid:") for v in options(page)))
+    check("paid voices listed without the preview flag (launched)", any(v.startswith("paid:") for v in options(page)))
 
     # 2. Preview on, no code.
     page.goto(base + "?paidvoices=1")
@@ -355,13 +355,15 @@ with sync_playwright() as p:
     check("checkout redirect remembers the order", fake.checkout == {"pack": "55k"} and
           page.evaluate("localStorage.getItem('ra_voice_order')") == "cs_test_ok")
     page.click("a")
-    page.wait_for_function("document.getElementById('pvStatus').textContent.includes('characters were added')")
+    page.wait_for_function("document.getElementById('pvDoneTitle').textContent.includes('all set')")
     check("checkout return saves the code and strips the session ID",
           "session_id" not in page.url and page.evaluate("localStorage.getItem('ra_voice_code')") == "TEST-CODE-1234")
-    page.click('#pvMine a[href="/"]')
-    page.wait_for_function("[...document.getElementById('voice').options].some(o => o.value.startsWith('paid:'))")
-    check("a buyer can find paid voices without the preview flag",
-          not page.evaluate("localStorage.getItem('ra_paid_preview')") and "paid:en-GB-SoniaNeural" in options(page))
+    check("checkout return replaces the shop with next steps",
+          page.is_visible("#pvDoneGo") and not page.is_visible("#pvBuy") and page.text_content("#pvDoneCode") == "TEST-CODE-1234")
+    page.click("#pvDoneGo")
+    page.wait_for_function("document.getElementById('voice').value === 'paid:en-GB-SoniaNeural'")
+    check("a buyer lands in the reader with Sonia picked, without the preview flag",
+          not page.evaluate("localStorage.getItem('ra_paid_preview')") and "voice=" not in page.url)
     browser.close()
 
 print(f"\n{sum(results)}/{len(results)} passed")

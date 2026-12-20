@@ -90,15 +90,44 @@
 
   function useCode(value) { code = value; set(KEY, value); return showBalance(); }
 
+  // The after-checkout screen. Replaces the shop until the reader chooses to buy more.
+  function done(title, lead, ready) {
+    document.body.classList.add('pv-is-done');
+    $('pvDone').hidden = false;
+    $('pvDoneTitle').textContent = title;
+    $('pvDoneLead').textContent = lead;
+    $('pvDoneReady').hidden = !ready;
+    $('pvDoneMore').hidden = !ready;
+    $('pvDoneCode').textContent = code || '';
+    window.scrollTo(0, 0);
+    if (ready) $('pvDone').focus({ preventScroll: true });
+  }
+  $('pvDoneMore').addEventListener('click', () => {
+    document.body.classList.remove('pv-is-done');
+    $('pvDone').hidden = true;
+    say('');
+  });
+  $('pvDoneCopy').addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(code); $('pvDoneCopy').textContent = 'Copied'; }
+    catch (_) { getSelection().selectAllChildren($('pvDoneCode')); }
+    setTimeout(() => { $('pvDoneCopy').textContent = 'Copy'; }, 2000);
+  });
+  const hoursText = chars => {
+    const h = Math.round(chars / 55000 * 10) / 10;
+    return 'about ' + (h === 1 ? 'an hour' : h + ' hours') + ' of listening';
+  };
+
   // Back from Stripe. The payment notice can reach our side a few seconds after the reader does.
   async function finishOrder(session) {
-    say('Thank you! Getting your code…');
+    done('Finishing up…', 'Your payment went through. Getting your listening time ready.', false);
     for (let i = 0; i < 20; i++) {
       try {
         const o = await api('/order?session_id=' + encodeURIComponent(session));
         if (o.ready) {
           try { sessionStorage.removeItem('ra_voice_return'); } catch (_) {}
           if (o.reversed) {
+            document.body.classList.remove('pv-is-done');
+            $('pvDone').hidden = true;
             if (get(ORDER_KEY) === session) set(ORDER_KEY, null);
             say('Order ' + o.order_no + ' was refunded or disputed. The remaining credits from this order are no longer available.');
             await showBalance();
@@ -107,17 +136,26 @@
           // Only an order started here may change the saved code. Otherwise a link to someone
           // else's order could swap a reader's code, and their next top-up would go to it.
           if (o.code && o.code !== code && get(ORDER_KEY) !== session) {
+            document.body.classList.remove('pv-is-done');
+            $('pvDone').hidden = true;
             say('This order was started in another browser, so its code is not saved here. The code is ' + o.code + '.');
           } else if (o.code) {
+            const topUp = !!code && code === o.code && remaining != null;
             await useCode(o.code);
-            say('Thank you! ' + o.chars.toLocaleString() + ' characters were added. Your order number is ' + o.order_no + ', and we are emailing you the code.');
-          } else say('This order is complete. Your code is in the email we sent you.');
+            const total = remaining != null && remaining > o.chars ? ' You now have ' + remaining.toLocaleString() + ' characters in total.' : '';
+            done("You're all set.", o.chars.toLocaleString() + ' characters ' + (topUp ? 'were added to your code' : 'are ready') +
+              ' — ' + hoursText(o.chars) + ' at normal speed.' + total + ' Order ' + o.order_no + '.', true);
+          } else {
+            done("You're all set.", 'Your order is complete. Your code is in the email we sent you: enter it with “Use a code” on this page, then open the reader.', false);
+            $('pvDoneMore').hidden = false;
+          }
           return;
         }
       } catch (_) {}
       await new Promise(r => setTimeout(r, 1500));
     }
-    say('Your payment is still being confirmed. We will email your code as soon as it clears, or you can reload this page in a minute.');
+    done('Payment received', 'Stripe is still confirming it. We will email your code as soon as it clears, or reload this page in a minute.', false);
+    $('pvDoneMore').hidden = false;
   }
 
   function setBusy(busy) {

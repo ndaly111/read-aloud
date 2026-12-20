@@ -566,6 +566,16 @@ function usesDeviceVolumeButtons(nav = navigator) {
   txt.addEventListener('input', () => {
     if (mdUndo && txt.value !== mdUndo.after) clearMarkdownUndo();
   });
+  // /?voice=paid:<id> (the buying page's "Start listening" button) picks that voice once it is listed.
+  let requestedVoice = null;
+  try {
+    const vm = location.search.match(/[?&]voice=([^&#]+)/);
+    if (vm) {
+      requestedVoice = decodeURIComponent(vm[1]);
+      const rest = location.search.replace(/[?&]voice=[^&#]+/, '').replace(/^&/, '?');
+      history.replaceState(null, '', location.pathname + (rest === '?' ? '' : rest) + location.hash);
+    }
+  } catch (e) {}
   // Shared from another app (e.g. an iPhone Shortcut): read-aloud.com/?url=<link>
   // Everything after "url=" is the link, so a Shortcut can append it unencoded
   // (its own ?a=1&b=2 stays intact); an encoded link works too.
@@ -651,7 +661,15 @@ function usesDeviceVolumeButtons(nav = navigator) {
   setStatus('Ready');
 
   // Paid voices join the menu once the primary server lists them.
-  globalThis.paidVoices?.ready.then(shown => { if (shown) populateVoiceSel(); });
+  globalThis.paidVoices?.ready.then(shown => {
+    if (!shown) return;
+    const info = requestedVoice && requestedVoice.startsWith('paid:') && globalThis.paidVoices.info(requestedVoice.slice(5));
+    if (info && LANGS[info.locale.slice(0, 2)]) {
+      langSel.value = info.locale.slice(0, 2);
+      preferredVoices.set(langSel.value, requestedVoice);
+    }
+    populateVoiceSel();
+  });
 
   // Background check — hide premium voices only if API is confirmed down
   checkApiAvailability().then(available => {
