@@ -365,6 +365,13 @@ let subtitleExport = null;
 // A health probe may temporarily change the displayed choice; it must not
 // overwrite the reader's preference (including an explicit offline choice).
 const preferredVoices = new Map();
+// The reader's chosen language and voice per language, kept in this browser (ra_voice_pref).
+const VOICE_PREF_KEY = 'ra_voice_pref';
+function saveVoicePrefs() {
+  try {
+    localStorage.setItem(VOICE_PREF_KEY, JSON.stringify({ lang: langSel.value, voices: Object.fromEntries(preferredVoices) }));
+  } catch (e) {}
+}
 let browserSession = 0;
 
 // Only numeric/media state goes to diagnostics. Never pass the document,
@@ -435,9 +442,19 @@ function usesDeviceVolumeButtons(nav = navigator) {
   // Populate language dropdown
   Object.entries(LANGS).forEach(([code, name]) => langSel.add(new Option(name, code)));
   langSel.value = (navigator.language || 'en').slice(0, 2);
+  // Returning visitors get their last language and voice back (premium voices too, once listed).
+  try {
+    const saved = JSON.parse(localStorage.getItem(VOICE_PREF_KEY) || 'null');
+    if (saved && saved.voices && typeof saved.voices === 'object') {
+      for (const [lang, value] of Object.entries(saved.voices)) {
+        if (LANGS[lang] && typeof value === 'string') preferredVoices.set(lang, value);
+      }
+    }
+    if (saved && LANGS[saved.lang]) langSel.value = saved.lang;
+  } catch (e) {}
 
   // Event listeners
-  langSel.onchange = () => { populateVoiceSel(); globalThis.readerDiagnostics?.record('language_change'); };
+  langSel.onchange = () => { populateVoiceSel(); saveVoicePrefs(); globalThis.readerDiagnostics?.record('language_change'); };
   rateSlider.oninput = () => {
     rateValue.textContent = rateSlider.value;
     globalThis.readerDiagnostics?.record('rate_change');
@@ -667,6 +684,7 @@ function usesDeviceVolumeButtons(nav = navigator) {
     if (info && LANGS[info.locale.slice(0, 2)]) {
       langSel.value = info.locale.slice(0, 2);
       preferredVoices.set(langSel.value, requestedVoice);
+      saveVoicePrefs();
     }
     populateVoiceSel();
   });
@@ -862,6 +880,7 @@ function updateVoiceStatus() {
 // Update indicator when voice changes.
 if (voiceSel) voiceSel.addEventListener('change', () => {
   preferredVoices.set(langSel.value, voiceSel.value);
+  saveVoicePrefs();
   updateVoiceStatus();
   globalThis.readerDiagnostics?.record('voice_change');
 });
