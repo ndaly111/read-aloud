@@ -117,7 +117,7 @@
     const at1 = chars / CHARS_PER_HOUR;
     const fmt = h => h >= 10 ? String(Math.round(h)) : String(Math.round(h * 10) / 10);
     const unit = h => (fmt(h) === '1' ? ' hour' : ' hours');
-    if (at1 < 1) {
+    if (at1 < 1 && Math.round(at1 * 60) < 60) {
       const m = Math.max(1, Math.round(at1 * 60 / speed));
       return 'about ' + m + (m === 1 ? ' minute' : ' minutes') + (Math.abs(speed - 1) > 0.01 ? ' at your speed' : '');
     }
@@ -169,31 +169,45 @@
     set(HEARD_KEY, JSON.stringify(heard));
     render();
   }
-  function rateRow(id) {
+  // "Rate Sonia: :) :(" right above the speed bar (#paidRate), whenever a premium voice is picked.
+  // Records whether this browser had heard the voice (reading, sample, or not yet).
+  // Green circle + smile, red circle + frown (SVG, so every phone draws them the same).
+  const FACE = {
+    1: '<svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="#2e8540"/>' +
+       '<circle cx="8.3" cy="9.5" r="1.5" fill="#fff"/><circle cx="15.7" cy="9.5" r="1.5" fill="#fff"/>' +
+       '<path d="M7.2 14.2q4.8 4.6 9.6 0" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round"/></svg>',
+    '-1': '<svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="#c8341e"/>' +
+       '<circle cx="8.3" cy="9.5" r="1.5" fill="#fff"/><circle cx="15.7" cy="9.5" r="1.5" fill="#fff"/>' +
+       '<path d="M7.2 17.2q4.8 -4.6 9.6 0" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round"/></svg>',
+  };
+  function renderRate(id) {
+    const el = document.getElementById('paidRate');
+    if (!el) return;
+    el.hidden = !id;
+    if (!id) return;
     const heard = readJSON(HEARD_KEY)[id];
-    if (!heard) return null;
     const mine = readJSON(RATED_KEY)[id];
-    const row = document.createElement('span');
-    row.className = 'paid-rate';
-    row.append(mine ? 'Thanks for rating ' + nameOf(id) + '! ' : 'Help us improve the voices: how does ' + nameOf(id) + ' sound? ');
-    for (const [score, face, label] of [[1, '🙂', 'I like this voice'], [-1, '🙁', "I don't like this voice"]]) {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.className = 'paid-face';
-      b.textContent = face;
-      b.setAttribute('aria-label', label);
-      b.setAttribute('aria-pressed', String(mine === score));
-      b.onclick = () => {
+    const name = nameOf(id).replace(/ \(.*\)$/, '');
+    const parts = ['Rate ' + name + ': '];
+    for (const [score, label] of [[1, 'I like ' + name], [-1, "I don't like " + name]]) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'paid-face ' + (score > 0 ? 'paid-face--up' : 'paid-face--down');
+      btn.innerHTML = FACE[score];
+      btn.setAttribute('aria-label', label);
+      btn.setAttribute('aria-pressed', String(mine === score));
+      btn.onclick = () => {
         const rated = readJSON(RATED_KEY);
         rated[id] = score;
         set(RATED_KEY, JSON.stringify(rated));
-        render();
+        renderRate(id);
         fetch(CREDITS_API + '/rating', { method: 'POST', headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ voice: id, score, source: heard === 'sample' ? 'sample' : 'reading' }) }).catch(() => {});
+          body: JSON.stringify({ voice: id, score, source: heard || 'unheard' }) }).catch(() => {});
       };
-      row.append(b);
+      parts.push(btn);
     }
-    return row;
+    if (mine) parts.push(' Thanks!');
+    el.replaceChildren(...parts);
   }
 
   function link(text) {
@@ -214,6 +228,7 @@
     el.hidden = !available;
     // Switching voices (or to a free one) silences the previous voice's sample.
     if (sampleId && sampleId !== id) { if (sample) sample.pause(); sample = null; sampleId = null; }
+    renderRate(el.hidden ? null : id);
     if (el.hidden) { codeForm(false); return; }
     if (!id) { renderFree(el, speed); return; }
     const parts = [];
@@ -251,8 +266,6 @@
       }
     }
     if (code() && balanceState === 'ok') parts.push(' ', codeLink('Change code'));
-    const rating = rateRow(id);
-    if (rating) parts.push(rating);
     el.replaceChildren(...parts.map(p => typeof p === 'string' ? document.createTextNode(p) : p));
     el.classList.toggle('paid-soon', soon);
   }

@@ -171,7 +171,7 @@ async function rating(env, body, ip, request) {
   const voice = String(body.voice || '');
   if (!VOICE_ID.test(voice)) return fail('bad_voice', 400);
   if (body.score !== 1 && body.score !== -1) return fail('bad_score', 400);
-  const source = body.source === 'sample' ? 'sample' : 'reading';
+  const source = ['reading', 'sample', 'unheard'].includes(body.source) ? body.source : 'unheard';
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${env.SERVER_KEY}|${ip}|${voice}`));
   const who = [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, '0')).join('');
   await ledger.rate(env, voice, who, body.score, source, request.cf?.country || null);

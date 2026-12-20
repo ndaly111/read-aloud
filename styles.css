@@ -857,13 +857,16 @@ progress::-moz-progress-bar {
   font-family: var(--font-mono); font-size: 0.78rem;
 }
 .paid-code[hidden] { display: none; }
-.paid-rate { display: block; margin-top: 6px; color: var(--ink-soft); font-weight: 400; }
+.paid-rate { margin: 8px 0 0; font-family: var(--font-mono); font-size: 0.78rem; color: var(--ink-soft); max-width: none; }
+.paid-rate[hidden] { display: none; }
 .paid-face {
-  font: 1.15rem/1 system-ui, sans-serif; background: none; border: 1px solid transparent; border-radius: 50%;
-  padding: 2px 5px; margin: 0 2px; box-shadow: none; cursor: pointer; vertical-align: middle; min-height: 0;
+  display: inline-flex; background: none; border: 2px solid transparent; border-radius: 50%;
+  padding: 1px; margin: 0 3px; box-shadow: none; cursor: pointer; vertical-align: middle; min-height: 0; line-height: 0;
 }
-.paid-face:hover { border-color: var(--vermilion-dark); background: none; transform: none; box-shadow: none; }
-.paid-face[aria-pressed="true"] { border-color: var(--vermilion-dark); background: var(--paper-bright); }
+.paid-face:hover { background: none; transform: scale(1.08); box-shadow: none; }
+.paid-face--up[aria-pressed="true"] { border-color: #2e8540; }
+.paid-face--down[aria-pressed="true"] { border-color: #c8341e; }
+.paid-rate:has(.paid-face[aria-pressed="true"]) .paid-face[aria-pressed="false"] { opacity: .4; }
 .paid-code label { margin: 0; }
 .paid-code input { flex: 1 1 13rem; width: auto; margin: 0; font-family: var(--font-mono); text-transform: uppercase; }
 .paid-code-msg { flex-basis: 100%; color: var(--ink-soft); }
