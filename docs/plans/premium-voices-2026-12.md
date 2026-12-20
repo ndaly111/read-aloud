@@ -174,3 +174,12 @@ each with a sample clip; check whether Azure speaking styles (e.g. cheerful) are
   standard Azure voices, Advanced Premium = paid HD voices (menu shows e.g. "Sonia Advanced (UK)"). Menu order:
   Standard (free), Premium, Advanced Premium, Basic. Old "Latest updates" entries keep their wording.
 - E2E: claude-rc/tmp/ra_paid_e2e.py (py -3.12; fakes voice server + Worker; 29 checks).
+
+## Go-live (prepared 12/19)
+- Nick's three account steps: Stripe live verified + Managed Payments approved (live key into
+  C:/Users/ndaly/.secrets/stripe_readaloud_live.env, plus TURNSTILE_SECRET from the Cloudflare Turnstile widget);
+  Cloudflare Workers Paid + read-aloud.com as an Email Service sending domain; Azure Speech F0 -> S0 + budget alert.
+- Then: merge voice-credits into main (paid voices still hidden) -> node worker/voice-credits/go_live.mjs <live env>
+  (stripe, webhook, secrets, schema, deploy, voice-server, check) -> merge launch/premium-voices into main
+  (LAUNCHED=true, "Sonia is back" note, Latest-updates entry; fix the entry's date to launch day).
+- After launch: Nick regenerates Azure Key 1 (pasted in chat 12/19) and updates tts.env.
