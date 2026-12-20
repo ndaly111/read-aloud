@@ -50,7 +50,7 @@
     return n;
   }
   const rateFor = id => (catalog[id] && Number(catalog[id].rate)) || 1;
-  // Credit characters this text uses with this voice (HD voices use 2 per character).
+  // Apply the catalog multiplier after counting double-width characters.
   const cost = (id, text) => Math.ceil(billable(text) * rateFor(id));
 
   function label(id) {
@@ -94,7 +94,7 @@
       const b = await r.json().catch(() => ({}));
       if (balanceCode !== c) return;   // the code changed while this was in flight
       if (r.status === 404) { balance = null; balanceState = 'unknown_code'; }
-      else if (r.ok && b.ok) { balance = { chars: b.chars || 0, next_expiry: b.next_expiry || 0 }; balanceState = 'ok'; }
+      else if (r.ok && b.ok) { balance = { chars: b.chars || 0, canReplay: !!b.can_replay }; balanceState = 'ok'; }
       else balanceState = 'error';
     } catch (_) { if (balanceCode === c) balanceState = 'error'; }
     render();
@@ -192,7 +192,7 @@
       const left = balance.chars;
       const voiceChars = left / rate;   // what the balance buys with this voice
       if (!left) {
-        parts.push('You have no listening time left. ', link('Buy more'));
+        parts.push('You have no listening time left. ', balance.canReplay ? 'You can still replay sections paid for in the last 24 hours. ' : '', link('Buy more'));
       } else {
         parts.push(left.toLocaleString() + ' characters left — ' + hoursText(voiceChars, speed) +
           (rate > 1 ? ' with ' + name : '') + '.' + perChar);
@@ -211,9 +211,9 @@
   }
 
   // A synthesis reply carries the code's balance afterwards (X-Credits-Remaining).
-  function noteRemaining(chars) {
+  function noteRemaining(chars, canReplay = true) {
     if (!Number.isFinite(chars) || chars < 0) return;
-    balance = { chars, next_expiry: balance ? balance.next_expiry : 0 };
+    balance = { chars, canReplay };
     balanceState = 'ok';
     balanceCode = code();
     render();
@@ -228,6 +228,7 @@
     name: nameOf,
     has: id => !!catalog[id],
     noTimeLeft: () => balanceState === 'ok' && balance.chars <= 0,
+    canReplay: () => !!balance?.canReplay,
     info: id => catalog[id] || null,
     voicesFor: lang => Object.keys(catalog)
       .filter(id => catalog[id].locale.slice(0, 2) === lang)

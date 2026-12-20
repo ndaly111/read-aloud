@@ -51,6 +51,8 @@ class FakeLedger:
         self.calls.append((path, dict(body)))
         if body["code"] != CODE:
             return Resp(404, {"ok": False, "error": "unknown_code"})
+        if path == "/commit":
+            return Resp(200, {"ok": self.paid.get(body["ref"]) == body["token"]})
         if path == "/release":
             if self.paid.get(body["ref"]) == body["token"]:
                 del self.paid[body["ref"]]
@@ -146,6 +148,7 @@ def run_checks(client):
     r = post(client, text)
     data = r.json()
     check("first read: 200, engine premium", r.status_code == 200 and data.get("engine") == "premium", r.text[:200])
+    check("charge confirmed after audio", [path for path, _ in ledger.calls] == ["/spend", "/commit"])
     check("charged len(text) before Azure", ledger.calls[0][1]["chars"] == len(text) and ledger.chars == 10_000 - len(text))
     check("Azure got the real Sonia id (not RETIRED_VOICES' Hollie)", azure.calls == [(text, "en-GB-SoniaNeural")])
     check("word timings mapped onto the text", len(data.get("words", [])) == len(text.split()))
@@ -193,8 +196,9 @@ def run_checks(client):
     azure.delay = 0.6
     r = post(client, text)
     check("504 premium_voice_slow", r.status_code == 504, r.text)
-    check("charge kept (no release)", all(c[0] == "/spend" for c in ledger.calls) and ledger.chars == 10_000 - len(text))
+    check("hold pending until audio is ready", all(c[0] == "/spend" for c in ledger.calls) and ledger.chars == 10_000 - len(text))
     time.sleep(0.8)
+    check("late success committed", ledger.calls[-1][0] == "/commit")
     r = post(client, text)
     check("retry: cache hit, no second Azure call", r.status_code == 200 and len(azure.calls) == 1, r.text[:200])
     check("retry: not charged again", ledger.chars == 10_000 - len(text))
@@ -205,8 +209,28 @@ def run_checks(client):
     azure.delay, azure.fail = 0.5, True
     r = post(client, text)
     check("504 first", r.status_code == 504)
+    check("retry waits without another hold", post(client, text).status_code == 504 and len(ledger.calls) == 1)
     time.sleep(0.8)
     check("late failure released the charge", ledger.chars == 10_000 and ledger.calls[-1][0] == "/release")
+
+    print("Credit service failures")
+    ledger, azure = fresh()
+    async def failed_commit(path, body):
+        return Resp(503, {}) if path == "/commit" else await ledger(path, body)
+    pe._ledger = failed_commit
+    check("unconfirmed charge released", post(client, text).status_code == 503 and ledger.chars == 10_000)
+    pe._ledger = ledger
+    check("retry reuses audio and confirms once", post(client, text).status_code == 200
+          and len(azure.calls) == 1 and ledger.chars == 10_000 - len(text))
+    ledger, azure = fresh()
+    azure.fail = True
+    async def failed_release(path, body):
+        if path == "/release" and ledger.calls[-1][0] != "failed":
+            ledger.calls.append(("failed", {}))
+            return Resp(500, {})
+        return await ledger(path, body)
+    pe._ledger = failed_release
+    check("failed release retried", post(client, text).status_code == 502 and ledger.chars == 10_000)
 
     print("One synthesis per text")
     ledger, azure = fresh()

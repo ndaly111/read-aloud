@@ -14,6 +14,9 @@ account_id = "d36f6a50c928a16dc27e0e789a94617f"
 # Lost inbox: curl -u nick https://<worker>/admin/move -H "content-type: application/json" \
 #   -d '{"order":"RA-XXXXXX","email":"new@example.com"}'
 # Kill switch: PREMIUM_ENABLED = "false" and redeploy; stops sales and all paid reading at once.
+[triggers]
+crons = ["* * * * *"]
+
 [vars]
 PREMIUM_ENABLED = "true"
 SITE_ORIGIN = "https://read-aloud.com"

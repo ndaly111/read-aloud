@@ -29,7 +29,12 @@ export async function balance(env, codeId) {
   const row = await env.DB.prepare('SELECT COALESCE(SUM(remaining), 0) AS chars, MIN(expires_at) AS next_expiry ' +
     'FROM voice_batches WHERE code_id = ? AND livemode = ? AND expires_at > ? AND refunded_at IS NULL AND remaining > 0')
     .bind(codeId, liveFlag(env), now()).first();
-  return { chars: row.chars, next_expiry: row.next_expiry };
+  const canReplay = !row.chars && await env.DB.prepare(`SELECT 1 FROM voice_spends s
+    JOIN voice_batches b ON b.session_id = s.batch_id
+    WHERE s.code_id = ? AND b.livemode = ? AND s.created_at > ? AND b.refunded_at IS NULL
+      AND NOT EXISTS (SELECT 1 FROM voice_holds WHERE token = s.token) LIMIT 1`)
+    .bind(codeId, liveFlag(env), now() - REREAD_FREE_SECONDS).first();
+  return { chars: row.chars, next_expiry: row.next_expiry, can_replay: !!canReplay };
 }
 
 // Takes chars from the oldest batches in one statement (the insert trigger lowers `remaining`),
@@ -38,27 +43,59 @@ export async function balance(env, codeId) {
 // reading is charged again: the voice server only keeps premium audio that long, so a later re-read
 // is a new Azure bill. Keep the server's premium audio cache at least this long.
 export const REREAD_FREE_SECONDS = 24 * 3600;
-const PAID = (ref, since) => `SELECT 1 AS paid FROM voice_spends s JOIN voice_batches b ON b.session_id = s.batch_id
-  WHERE s.code_id = ?1 AND s.ref = ${ref} AND s.created_at > ${since} AND b.livemode = ?2 AND b.refunded_at IS NULL`;
+const HOLD_SECONDS = 300; // longer than the voice server's hard synthesis timeout
+export async function expireHolds(env) {
+  const t = now();
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM voice_spends WHERE token IN (SELECT token FROM voice_holds WHERE deadline <= ?)').bind(t),
+    env.DB.prepare('DELETE FROM voice_holds WHERE deadline <= ?').bind(t),
+  ]);
+}
+
+const PAID = (ref, since) => `SELECT s.token, h.deadline FROM voice_spends s
+  JOIN voice_batches b ON b.session_id = s.batch_id LEFT JOIN voice_holds h ON h.token = s.token
+  WHERE s.code_id = ?1 AND s.ref = ${ref} AND s.created_at > ${since} AND b.livemode = ?2
+  GROUP BY s.token HAVING COUNT(b.refunded_at) = 0`;
 export async function spend(env, codeId, ref, chars) {
   const token = crypto.randomUUID();
   const t = now(), since = t - REREAD_FREE_SECONDS;
-  const [, paid, mine] = await env.DB.batch([
+  const [, , paid] = await env.DB.batch([
     env.DB.prepare(`${USABLE}
       INSERT INTO voice_spends (code_id, ref, token, batch_id, chars, created_at)
       SELECT ?1, ?4, ?6, session_id, MIN(remaining, ?5 - before), ?3 FROM usable
       WHERE total >= ?5 AND before < ?5
         AND NOT EXISTS (${PAID('?4', '?7')})`)
       .bind(codeId, liveFlag(env), t, ref, chars, token, since),
+    env.DB.prepare(`INSERT INTO voice_holds (token, deadline)
+      SELECT ?1, ?2 WHERE EXISTS (SELECT 1 FROM voice_spends WHERE token = ?1)`).bind(token, t + HOLD_SECONDS),
     env.DB.prepare(PAID('?3', '?4')).bind(codeId, liveFlag(env), ref, since),
-    env.DB.prepare('SELECT 1 FROM voice_spends WHERE code_id = ? AND ref = ? AND token = ?').bind(codeId, ref, token),
   ]);
-  const charged = mine.results.length > 0;
-  return { ok: paid.results.length > 0, charged, ...(charged && { token }), remaining: (await balance(env, codeId)).chars };
+  const charged = paid.results.some(row => row.token === token);
+  if (!charged && paid.results.some(row => row.deadline)) return { pending: true };
+  const b = await balance(env, codeId);
+  return { ok: paid.results.length > 0, charged, ...(charged && { token }), remaining: b.chars,
+    ...(!paid.results.length && b.can_replay && { can_replay: true }) };
 }
 
 export async function release(env, codeId, ref, token) {
-  await env.DB.prepare('DELETE FROM voice_spends WHERE code_id = ? AND ref = ? AND token = ?').bind(codeId, ref, token).run();
+  await env.DB.batch([
+    env.DB.prepare(`DELETE FROM voice_spends WHERE code_id = ? AND ref = ? AND token = ?
+      AND token IN (SELECT token FROM voice_holds)`).bind(codeId, ref, token),
+    env.DB.prepare('DELETE FROM voice_holds WHERE token = ?1 AND NOT EXISTS (SELECT 1 FROM voice_spends WHERE token = ?1)').bind(token),
+  ]);
+}
+
+export async function commit(env, codeId, ref, token) {
+  // Repeating a successful commit after a lost response is safe. Never revive an expired hold.
+  const [, result] = await env.DB.batch([
+    env.DB.prepare(`DELETE FROM voice_holds WHERE token = ?1 AND deadline > ?2 AND EXISTS
+      (SELECT 1 FROM voice_spends WHERE token = ?1 AND code_id = ?3 AND ref = ?4)`).bind(token, now(), codeId, ref),
+    env.DB.prepare(`SELECT 1 FROM voice_spends s JOIN voice_batches b ON b.session_id = s.batch_id
+      WHERE s.token = ?1 AND s.code_id = ?2 AND s.ref = ?3 AND b.livemode = ?4
+      AND NOT EXISTS (SELECT 1 FROM voice_holds WHERE token = ?1)
+      GROUP BY s.token HAVING COUNT(b.refunded_at) = 0`).bind(token, codeId, ref, liveFlag(env)),
+  ]);
+  return result.results.length > 0;
 }
 
 // Records a paid Checkout Session. Repeats are no-ops: the session id is the key everywhere.
@@ -99,7 +136,7 @@ export async function recordRefund(env, paymentIntent) {
   ]);
 }
 
-const ORDER = 'SELECT b.*, c.code FROM voice_batches b JOIN voice_codes c ON c.id = b.code_id';
+const ORDER = 'SELECT b.*, c.code, c.origin, c.created_at AS code_created FROM voice_batches b JOIN voice_codes c ON c.id = b.code_id';
 export const getOrder = (env, sessionId) => env.DB.prepare(ORDER + ' WHERE b.session_id = ?').bind(sessionId).first();
 export const markEmailed = (env, sessionId) =>
   env.DB.prepare('UPDATE voice_batches SET emailed_at = ? WHERE session_id = ?').bind(now(), sessionId).run();

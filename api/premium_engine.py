@@ -6,11 +6,11 @@ A premium request names a voice as "premium:<azure id>" so it can never be
 caught by RETIRED_VOICES (which serves e.g. the free Sonia id as Hollie) and
 carries the reader's credit code. For each request this module:
 
-  1. charges the code through the ledger's POST /spend (chars = what Azure bills: CJK counts 2,
+  1. reserves credits through the ledger's POST /spend (CJK counts 2,
      ref = hash of voice + text; the ledger makes a re-read within 24 hours
      free and answers 402 when the code is short),
   2. serves the audio from a disk cache if it has it, otherwise asks Azure,
-  3. gives the charge back (POST /release) if Azure fails.
+  3. confirms the charge (POST /commit) after caching or releases it on failure.
 
 Only one synthesis per ref runs at a time (the ledger contract asks for it).
 Premium runs on the mini PC only: Render has no Azure key, so available() is
@@ -72,7 +72,7 @@ CREDITS_KEY = os.environ.get("VOICE_CREDITS_SERVER_KEY", "")
 CACHE_DIR = Path(os.environ.get("PREMIUM_CACHE_DIR", "/home/ubuntu/tts_premium_cache"))
 # Must outlast the ledger's free re-read window (REREAD_FREE_SECONDS = 24h), or
 # a free re-read becomes an Azure bill nobody paid. 26h covers clock skew.
-CACHE_SECONDS = int(os.environ.get("PREMIUM_CACHE_HOURS", "26")) * 3600
+CACHE_SECONDS = max(24, int(os.environ.get("PREMIUM_CACHE_HOURS", "26"))) * 3600
 CACHE_MAX_BYTES = int(os.environ.get("PREMIUM_CACHE_MAX_MB", "2048")) * 1024 * 1024
 SYNTH_TIMEOUT_S = 30
 LEAK_RATIO = 1.10
@@ -114,16 +114,14 @@ def available() -> bool:
 
 
 def _double(cp: int) -> bool:
-    """Characters Azure bills twice: CJK ideographs (Chinese, Japanese kanji,
-    Korean hanja). Kana, Hangul and full-width forms are counted twice too, on
-    purpose: overcharging a few characters is fair, undercharging is a leak."""
+    """Site billing rule for CJK ideographs, kana, Hangul and full-width forms."""
     return (0x2E80 <= cp <= 0x9FFF or 0xA960 <= cp <= 0xA97F or 0xAC00 <= cp <= 0xD7FF
             or 0xF900 <= cp <= 0xFAFF or 0xFF00 <= cp <= 0xFFEF or 0x20000 <= cp <= 0x3FFFF
             or 0x1100 <= cp <= 0x11FF)
 
 
 def billable_chars(text: str) -> int:
-    """What Microsoft bills for this text, so readers are charged the same."""
+    """Credit units before applying the voice tier multiplier."""
     return sum(2 if _double(ord(c)) else 1 for c in text)
 
 
@@ -157,14 +155,24 @@ def cache_put(ref: str, payload: bytes) -> None:
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
     tmp = _cache_path(ref).with_suffix(".tmp")
     tmp.write_bytes(payload)
-    os.replace(tmp, _cache_path(ref))
     with _cache_lock:
+        os.replace(tmp, _cache_path(ref))
         _puts_since_sweep += 1
         due = _puts_since_sweep >= 50
         if due:
             _puts_since_sweep = 0
     if due:
         sweep()
+
+
+async def maintain_cache() -> None:
+    """Enforce retention even if nobody requests another premium voice."""
+    while True:
+        try:
+            await asyncio.to_thread(sweep)
+        except OSError as e:
+            print(f"[premium] cache sweep failed ({type(e).__name__})")
+        await asyncio.sleep(900)
 
 
 def sweep() -> None:
@@ -229,7 +237,7 @@ def tripped() -> Optional[dict]:
     with _db_lock:
         try:
             conn = _db()
-        except sqlite3.Error:
+        except (sqlite3.Error, OSError):
             return {"error": "usage db unavailable"}
         try:
             row = conn.execute("SELECT v FROM state WHERE k = 'tripped'").fetchone()
@@ -276,7 +284,8 @@ async def _spend(code: str, chars: int, ref: str) -> dict:
     if r.status_code == 200 and data.get("ok"):
         return data
     if r.status_code == 402:
-        raise PremiumError(402, "not_enough", remaining=data.get("remaining", 0))
+        extra = {"can_replay": True} if data.get("can_replay") else {}
+        raise PremiumError(402, "not_enough", remaining=data.get("remaining", 0), **extra)
     if r.status_code == 404:
         raise PremiumError(404, "unknown_code")
     if r.status_code == 503:
@@ -284,12 +293,23 @@ async def _spend(code: str, chars: int, ref: str) -> dict:
     raise PremiumError(502, "credits_error")
 
 
-async def _release(code: str, ref: str, token: str) -> None:
-    try:
-        await _ledger("/release", {"code": code, "ref": ref, "token": token})
-    except httpx.HTTPError as e:
-        # The charge stays; it shows up as a refund request, never as a leak.
-        print(f"[premium] release failed for ref {ref[:12]}: {e}")
+async def _settle(code: str, ref: str, token: str, *, commit: bool) -> None:
+    path = "/commit" if commit else "/release"
+    for attempt in range(2):
+        try:
+            r = await _ledger(path, {"code": code, "ref": ref, "token": token})
+            if r.status_code == 200 and r.json().get("ok"):
+                return
+            if 400 <= r.status_code < 500:
+                break
+        except (httpx.HTTPError, ValueError):
+            pass
+        if not attempt:
+            await asyncio.sleep(0.25)
+    if commit:
+        raise PremiumError(503, "credits_unreachable")
+    # An unconfirmed hold is also released by the Worker's scheduled job.
+    print(f"[premium] release not confirmed for ref {ref[:12]}; awaiting hold cleanup")
 
 
 # ----------------------------------------------------------------------
@@ -327,7 +347,7 @@ def azure_synthesize(text: str, voice_id: str) -> dict:
 # One premium request.
 # ----------------------------------------------------------------------
 _ref_locks: dict = {}
-_inflight: dict = {}   # ref -> (asyncio.Task, started) still synthesizing after its request timed out
+_inflight: dict = {}   # ref -> task that also settles the hold after a timeout
 INFLIGHT_GIVE_UP_S = 120   # a synthesis this old is treated as hung; the next request starts afresh
 
 
@@ -349,7 +369,7 @@ async def serve(voice: str, text: str, code: Optional[str], build_payload, run_b
     run_blocking(fn, *args) -> awaitable runs a blocking call off the event loop.
 
     Failure rules: Azure answered with an error -> the charge is given back.
-    Azure too slow -> the charge stays and the synthesis keeps running; when it
+    Azure too slow -> the hold stays and the synthesis keeps running; when it
     lands it is cached, so the client's retry (free: same ref within 24h) gets
     it without a second Azure bill.
     """
@@ -368,60 +388,65 @@ async def serve(voice: str, text: str, code: Optional[str], build_payload, run_b
     # and the leak check counts Azure in the same standard-character units.
     chars = math.ceil(billable_chars(text) * float(PREMIUM_VOICES[voice_id].get("rate", 1)))
     async with _lock_for(ref):
+        # A timed-out request still owns its charge. Wait for it to settle
+        # before reserving anything, even when this reader uses another code.
+        previous = _inflight.get(ref)
+        if previous is not None:
+            await _wait_for_audio(previous)
+
         spent = await _spend(code, chars, ref)
         charged = bool(spent.get("charged"))
-        if charged:
-            _count("charged_chars", chars)
+        token = spent.get("token") if charged else None
+        if charged and not token:
+            raise PremiumError(502, "credits_error")
         info = {"charged": charged, "remaining": spent.get("remaining")}
-        cached = cache_get(ref)
-        if cached is not None:
-            return cached, {**info, "cache": "hit"}
 
-        task, started = _inflight.get(ref, (None, 0.0))
-        if task is not None and time.time() - started > INFLIGHT_GIVE_UP_S:
-            task = None
-        mine = task is None
-        # If this request gives up waiting and Azure then fails, the late
-        # failure gives this request's charge back (nobody else will).
-        owner = {"waiting": True, "token": spent.get("token") if charged else None}
-        if mine:
-            async def synthesize():
-                try:
-                    result = await run_blocking(azure_synthesize, text, voice_id)
-                except Exception:
-                    if not owner["waiting"] and owner["token"]:
-                        await _release(code, ref, owner["token"])
-                        _count("charged_chars", -chars)
+        async def produce():
+            counted = False
+            try:
+                if charged:
+                    _count("charged_chars", chars)
+                    counted = True
+                payload = cache_get(ref)
+                hit = payload is not None
+                if not hit:
+                    result = await asyncio.wait_for(run_blocking(azure_synthesize, text, voice_id),
+                                                    timeout=INFLIGHT_GIVE_UP_S)
+                    _count("azure_chars", chars)
+                    payload = build_payload(result, text)
+                    await asyncio.to_thread(cache_put, ref, payload)
+                if token:
+                    await _settle(code, ref, token, commit=True)
+                return payload, {**info, "cache": "hit" if hit else "miss"}
+            except Exception as e:
+                if token:
+                    await _settle(code, ref, token, commit=False)
+                if counted:
+                    _count("charged_chars", -chars)
+                if isinstance(e, PremiumError):
                     raise
-                _count("azure_chars", chars)
-                payload = build_payload(result, text)
-                cache_put(ref, payload)
-                return payload
-            task = asyncio.ensure_future(synthesize())
-            _inflight[ref] = (task, time.time())
+                print(f"[premium] synthesis or storage failed ({type(e).__name__})")
+                raise PremiumError(502, "premium_voice_failed") from e
 
-            def done(t, ref=ref):
-                if _inflight.get(ref, (None,))[0] is t:
-                    _inflight.pop(ref, None)
-                if not t.cancelled():
-                    t.exception()   # mark retrieved; the waiting request already logged it
-            task.add_done_callback(done)
-        try:
-            payload = await asyncio.wait_for(asyncio.shield(task), timeout=SYNTH_TIMEOUT_S)
-        except asyncio.TimeoutError as e:
-            if mine:
-                owner["waiting"] = False
-            print(f"[premium] azure slow for ref {ref[:12]}; charge kept, audio will be cached when it lands")
-            raise PremiumError(504, "premium_voice_slow") from e
-        except Exception as e:
-            print(f"[premium] azure failed ({type(e).__name__}: {e})")
-            if charged and spent.get("token"):
-                await _release(code, ref, spent["token"])
-                _count("charged_chars", -chars)
-            raise PremiumError(502, "premium_voice_failed") from e
-        return payload, {**info, "cache": "miss"}
+        task = _inflight[ref] = asyncio.create_task(produce())
+
+        def done(t):
+            if _inflight.get(ref) is t:
+                _inflight.pop(ref, None)
+            if not t.cancelled():
+                t.exception()  # retrieve late failures after the client has left
+
+        task.add_done_callback(done)
+        return await _wait_for_audio(task)
+
+
+async def _wait_for_audio(task):
+    try:
+        return await asyncio.wait_for(asyncio.shield(task), timeout=SYNTH_TIMEOUT_S)
+    except asyncio.TimeoutError as e:
+        raise PremiumError(504, "premium_voice_slow") from e
 
 
 def status() -> dict:
-    return {"configured": configured(), "sdk": _sdk() is not None, "paused": tripped(),
+    return {"configured": configured(), "sdk": _sdk() is not None, "paused": tripped() if configured() else None,
             "voices": len(PREMIUM_VOICES)}

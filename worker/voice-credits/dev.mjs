@@ -15,13 +15,15 @@ const key = (fs.readFileSync(keyFile, 'utf8').match(/^STRIPE_SECRET_KEY=["']?([^
 if (!/^(sk|rk)_test_/.test(key)) throw new Error('dev.mjs only runs with a Stripe test key');
 const SECRET = 'whsec_local';
 
-execSync('npx wrangler d1 execute read-aloud-donations --local --file schema.sql', { cwd: here, stdio: 'ignore' });
+// Isolate the token-based ledger from the pre-24h local schema. Leave old test orders intact.
+const persist = '--persist-to .wrangler/voice-credits-v2';
+execSync('npx wrangler d1 execute read-aloud-donations --local ' + persist + ' --file schema.sql', { cwd: here, stdio: 'inherit' });
 const vars = { SITE_ORIGIN: 'http://localhost:4000', STRIPE_WEBHOOK_SECRET: SECRET, SERVER_KEY: 'dev', ADMIN_KEY: 'dev',
   TURNSTILE_SECRET: '1x0000000000000000000000000000000AA' };   // Cloudflare's always-pass test secret
-spawn('npx wrangler dev --port 8787 --env-file "' + keyFile + '" ' +
+spawn('npx wrangler dev --port 8787 ' + persist + ' --env-file "' + keyFile + '" ' +
   Object.entries(vars).map(([k, v]) => `--var ${k}:${v}`).join(' '), { cwd: here, stdio: ['ignore', 'inherit', 'inherit'], shell: true });
 
-const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.ico': 'image/x-icon' };
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.ico': 'image/x-icon', '.mp3': 'audio/mpeg' };
 http.createServer((req, res) => {
   const file = path.join(site, path.normalize(new URL(req.url, 'http://x').pathname));
   const type = types[path.extname(file)];

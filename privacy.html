@@ -5,7 +5,7 @@
 <title>Privacy Policy | Read‑Aloud</title>
 <link rel="canonical" href="https://read-aloud.com/privacy.html">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="description" content="Privacy policy for Read‑Aloud (read-aloud.com). Learn how browser voices process text locally and how premium neural voices use our TTS server.">
+<meta name="description" content="Learn how Read-Aloud processes your text, stores voice credits and handles payments.">
   <link rel="stylesheet" href="/styles.css">
   <script src="/nav-menu.js?v=20261016a" defer></script>
   <script src="/cookie-consent.js" defer></script>
@@ -28,7 +28,7 @@
   <header class="page-head">
     <p class="eyebrow"><span>Read‑Aloud</span><span class="sep">·</span><span>Privacy Policy</span></p>
     <h1>How <em>your text</em> is handled.</h1>
-    <p class="lead">Browser voices stay on your device. Premium neural voices stream through our TTS server and use Microsoft Edge TTS. Text is not stored. Ads and analytics run without cookies unless you accept; accepting allows personalized ads and analytics cookies.</p>
+    <p class="lead">Basic voices use your browser or device. Standard voices use our server and Microsoft Edge TTS. Paid voices use Microsoft Azure AI Speech. We cache paid audio for about a day. Ads and analytics run without cookies unless you accept.</p>
     <p class="last-updated"><strong>Last updated</strong> December 19, 2026</p>
   </header>
 
@@ -36,8 +36,8 @@
   <div class="highlight">
     <strong>Plain-English summary:</strong>
     <ul>
-      <li><strong>Browser voices process text locally.</strong> When you use standard browser voices, your text stays on your device.</li>
-      <li><strong>Neural voices send text to our server.</strong> If you choose a premium neural voice, your text is sent to our TTS server and then to Microsoft Edge TTS. Text is not stored.</li>
+      <li><strong>Basic voices</strong> use your browser or operating system's speech engine.</li>
+      <li><strong>Standard, Premium and Advanced Premium voices</strong> send text to our speech server. We keep audio and timing information for paid replays for about a day.</li>
       <li><strong>No accounts.</strong> You can use the tool without signing in.</li>
       <li><strong>Ads + Google Analytics run without cookies by default.</strong> Until you accept, ads are non-personalized and analytics is cookieless (Google Consent Mode). Accepting allows personalized ads and analytics cookies; you can reject and still use the core tool.</li>
     </ul>
@@ -55,16 +55,16 @@
   </p>
 
   <div class="box">
-    <p style="margin-top:0"><strong>Browser voices (local processing)</strong></p>
+    <p style="margin-top:0"><strong>Basic voices (browser or device)</strong></p>
     <p>
-      When you select a standard browser voice, text is converted to speech using your browser/operating system's speech engine (via the Web Speech API).
+      When you select a Basic voice, text is converted to speech using your browser/operating system's speech engine (via the Web Speech API).
       Depending on the voice, speech may be generated entirely on-device or by your browser/OS vendor's voice services.
       <strong>Your text is not sent to Read-Aloud servers when using browser voices.</strong>
     </p>
 
-    <p><strong>Neural voices (server processing)</strong></p>
+    <p><strong>Standard voices (server processing)</strong></p>
     <p style="margin-bottom:0">
-      When you select a premium neural voice, your text is sent to our TTS server, which forwards it to Microsoft Edge TTS to generate high-quality audio.
+      When you select a Standard voice, our TTS server sends your text to Microsoft Edge TTS. If Edge is unavailable, our server may generate the audio itself.
       <strong>Text is processed in real-time and is not stored on our server or logged.</strong>
       The audio is streamed back to your browser and played.
     </p>
@@ -73,7 +73,7 @@
     <p style="margin-bottom:0">
       When you select a paid voice, your text is sent to our TTS server, which forwards it to Microsoft Azure AI Speech to generate the audio.
       To make replays free, our server keeps the generated audio and its word timings (not your text) for about a day, filed under a one-way fingerprint of the voice and text, and then deletes it.
-      The request also carries your listening-time code so the characters can be deducted from your balance.
+      The request also carries your listening-time code. Our credit ledger records the fingerprint, time and charge to track usage and recognize free replays. If playback switches to a Standard voice, the Standard voice processing described above applies.
     </p>
   </div>
 
@@ -120,6 +120,7 @@
   </div>
 
   <h2>4) Cookies, local storage, and your consent choice</h2>
+  <p>When you buy credits or enter a code, we save the code in this browser's local storage. Anyone using this browser can spend those credits. On shared devices, choose “Forget this code on this device” on the premium voices page when you're done.</p>
   <p>
     Read-Aloud itself is designed to work without requiring cookies for the core text-to-speech tool.
     However, some third-party services (like advertising and analytics) may use cookies or similar technologies if enabled.
@@ -184,14 +185,14 @@ The homepage shows a small strip of products sold on Amazon. Because the links l
     </p>
   </div>
 
-  <h3>Neural voice service (our TTS server + Microsoft Edge TTS)</h3>
+  <h3>Standard voices (our TTS server + Microsoft Edge TTS)</h3>
   <p>
-    If you select a premium neural voice, your text is sent to our TTS server, which forwards it to Microsoft Edge TTS to generate audio.
+    If you select a Standard voice, our TTS server sends your text to Microsoft Edge TTS to generate audio.
   </p>
   <ul>
     <li><strong>Text is not stored:</strong> Our server processes text in real-time to generate audio and does not log or retain your text.</li>
     <li><strong>Microsoft processing:</strong> Microsoft Edge TTS receives your text to generate speech. Microsoft's data practices apply to this processing.</li>
-    <li><strong>You can avoid this:</strong> Select a standard browser voice instead of a neural voice to keep text processing local.</li>
+    <li>Select a Basic voice to use your browser's speech engine instead.</li>
   </ul>
 
   <h3>Paid voices (Microsoft Azure AI Speech) and payments (Stripe)</h3>

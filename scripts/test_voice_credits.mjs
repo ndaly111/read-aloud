@@ -57,12 +57,18 @@ function setup(overrides = {}) {
     customer_details: { email }, metadata: { kind: 'voice_credits', chars: String(PACKS[pack].chars), code_id: String(codeId) } } } });
   const refund = id => ({ type: 'charge.refunded', livemode: false, data: { object: { payment_intent: 'pi_' + id } } });
   const server = (path, body, key = 'server-key') => call(path, { body, headers: { authorization: 'Bearer ' + key } });
-  const spend = (code, chars, ref) => server('/spend', { code, chars, ref: ref.padEnd(16, '0') });
+  const reserve = (code, chars, ref) => server('/spend', { code, chars, ref: ref.padEnd(16, '0') });
+  const commit = (code, ref, token) => server('/commit', { code, ref: ref.padEnd(16, '0'), token });
+  const spend = async (code, chars, ref) => {
+    const r = await reserve(code, chars, ref);
+    if (r.data.charged) assert.equal((await commit(code, ref, r.data.token)).status, 200);
+    return r;
+  };
   const release = (code, ref, token) => server('/release', { code, ref: ref.padEnd(16, '0'), token });
   const dispute = id => ({ type: 'charge.dispute.created', livemode: false, data: { object: { payment_intent: 'pi_' + id } } });
   const codeOf = async id => (await call('/order?session_id=cs_test_' + id, { method: 'GET' })).data.code;
   const balance = async code => (await call('/balance', { body: { code } })).data;
-  return { db, env, mail, call, webhook, bought, refund, dispute, server, spend, release, codeOf, balance };
+  return { db, env, mail, call, webhook, bought, refund, dispute, server, spend, reserve, commit, release, codeOf, balance };
 }
 // Replaces global fetch for one test; returns the calls made.
 function stubFetch(t, reply) {
@@ -136,10 +142,10 @@ test('top-ups share the code; oldest batch is spent first; a reading is charged 
   assert.deepEqual([one.ok, one.charged, one.remaining], [true, true, 170000]);
   assert.deepEqual([left('a'), left('b')], [5000, 165000]);
   assert.deepEqual((await s.spend(code, 50000, 'one')).data, { ok: true, charged: false, remaining: 170000 });   // re-read
-  const two = (await s.spend(code, 20000, 'two')).data;   // spans both batches
+  const two = (await s.reserve(code, 20000, 'two')).data;   // spans both batches
   assert.equal(two.remaining, 150000);
   assert.deepEqual([left('a'), left('b')], [0, 150000]);
-  const big = (await s.spend(code, 100000, 'big')).data;
+  const big = (await s.reserve(code, 100000, 'big')).data;
   const poor = await s.spend(code, 50001, 'three');
   assert.equal(poor.status, 402);
   assert.deepEqual(poor.data, { ok: false, error: 'not_enough', remaining: 50000 });
@@ -152,6 +158,28 @@ test('top-ups share the code; oldest batch is spent first; a reading is charged 
   assert.deepEqual([left('a'), left('b')], [5000, 165000]);
 });
 
+test('a lost spend or release response cannot permanently charge for missing audio', async () => {
+  const s = setup();
+  await s.webhook(s.bought('a'));
+  const code = await s.codeOf('a');
+  const { token } = (await s.reserve(code, 55000, 'first')).data;
+  assert.equal((await s.balance(code)).chars, 0);
+  assert.equal((await s.reserve(code, 55000, 'first')).status, 503);
+  await worker.scheduled({}, s.env);
+  assert.equal((await s.balance(code)).chars, 0);
+  s.db.exec('UPDATE voice_holds SET deadline = 0');
+  assert.equal((await s.commit(code, 'first', token)).status, 409);
+  await worker.scheduled({}, s.env);
+  await worker.scheduled({}, s.env);
+  assert.equal((await s.balance(code)).chars, 55000);
+  const final = (await s.spend(code, 55000, 'first')).data;
+  assert.equal((await s.commit(code, 'first', final.token)).status, 200);
+  await s.release(code, 'first', final.token);
+  assert.equal((await s.balance(code)).chars, 0);
+  assert.equal((await s.balance(code)).can_replay, true);
+  assert.equal((await s.spend(code, 55000, 'first')).data.charged, false);
+});
+
 test('a re-read is free for a day, then charged again (the server no longer has the audio)', async () => {
   const s = setup();
   await s.webhook(s.bought('a', { pack: '165k' }));
@@ -160,9 +188,9 @@ test('a re-read is free for a day, then charged again (the server no longer has 
   s.db.exec('UPDATE voice_spends SET created_at = created_at - 23 * 3600');
   assert.deepEqual((await s.spend(code, 1000, 'day')).data, { ok: true, charged: false, remaining: 164000 });
   s.db.exec('UPDATE voice_spends SET created_at = created_at - 3600');
-  const again = (await s.spend(code, 1000, 'day')).data;   // same ref, same batch, second charge
+  const again = (await s.reserve(code, 1000, 'day')).data;   // same ref, same batch, second charge
   assert.deepEqual([again.ok, again.charged, again.remaining], [true, true, 163000]);
-  assert.deepEqual((await s.spend(code, 1000, 'day')).data, { ok: true, charged: false, remaining: 163000 });
+  assert.equal((await s.spend(code, 1000, 'day')).status, 503);
   await s.release(code, 'day', again.token);              // undoing the new charge leaves the old one
   assert.equal((await s.balance(code)).chars, 164000);
 });
@@ -199,14 +227,18 @@ test('refunds remove what is left, in either order of arrival', async () => {
   assert.equal((await s.balance(code)).chars, 0);
   await s.webhook(s.refund('b'));
   await s.webhook(s.bought('b'));
-  assert.equal((await s.balance(await s.codeOf('b'))).chars, 0);
+  assert.equal(await s.codeOf('b'), null);
+  const reversed = s.db.prepare("SELECT code FROM voice_codes WHERE origin = 'cs_test_b'").get().code;
+  assert.equal((await s.balance(reversed)).chars, 0);
 });
 
 test('a chargeback removes the credits like a refund', async () => {
   const s = setup();
   await s.webhook(s.bought('a'));
+  const code = await s.codeOf('a');
   assert.equal((await s.webhook(s.dispute('a'))).status, 200);
-  assert.equal((await s.balance(await s.codeOf('a'))).chars, 0);
+  assert.equal(await s.codeOf('a'), null);
+  assert.equal((await s.balance(code)).chars, 0);
 });
 
 test('emails show the price in the currency the reader paid', async () => {
@@ -248,7 +280,10 @@ test('checkout uses Managed Payments, the right price and the saved code', async
   await s.webhook(s.bought('a'));
   const code = await s.codeOf('a');
   let amount = 500;
-  const calls = stubFetch(t, url => url.includes('/prices?') ? { data: [{ id: 'price_1', unit_amount: amount }] } : { id: 'cs_test_new', url: 'https://checkout.stripe.com/c/1' });
+  let managed = true;
+  const calls = stubFetch(t, url => url.includes('/prices?') ? { data: [{ id: 'price_1', unit_amount: amount,
+    currency: 'usd', type: 'one_time', tax_behavior: 'exclusive', product: 'premium_voice_credits_165k' }] }
+    : { id: 'cs_test_new', url: 'https://checkout.stripe.com/c/1', livemode: false, managed_payments: { enabled: managed } });
   const r = await s.call('/checkout', { body: { pack: '165k', code } });
   assert.deepEqual(r.data, { url: 'https://checkout.stripe.com/c/1', session: 'cs_test_new' });
   const form = new URLSearchParams(calls[1].init.body);
@@ -262,6 +297,9 @@ test('checkout uses Managed Payments, the right price and the saved code', async
   assert.equal((await s.call('/checkout', { body: { pack: 'constructor' } })).status, 400);
   assert.equal((await s.call('/checkout', { body: { pack: '55k', code: 'wrong' } })).status, 404);
   assert.equal((await s.call('/checkout', { body: { pack: '55k' }, headers: { Origin: 'https://evil.example' } })).status, 403);
+  managed = false;
+  assert.equal((await s.call('/checkout', { body: { pack: '165k' } })).status, 502);
+  managed = true;
   amount = 499;   // Stripe and packs.mjs disagree: refuse to sell
   assert.equal((await s.call('/checkout', { body: { pack: '165k' } })).status, 502);
   s.env.STRIPE_SECRET_KEY = 'sk_live_x'; delete s.env.MAIL;
@@ -321,6 +359,7 @@ test('admin can read the summary and move a lost order to a new code', async () 
   s.mail.length = 0;
   const moved = await move({ order: order.toLowerCase(), email: 'New@example.com' });
   assert.equal(moved.status, 200);
+  assert.equal(await s.codeOf('a'), null, 'old checkout link cannot reveal a replacement code');
   assert.equal((await s.call('/balance', { body: { code: old } })).status, 404);
   assert.equal((await s.spend(old, 1, 'z')).status, 404);
   assert.equal(s.mail[0].to, 'new@example.com');

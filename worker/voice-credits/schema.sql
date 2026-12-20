@@ -45,6 +45,13 @@ CREATE TABLE IF NOT EXISTS voice_spends (
 );
 CREATE INDEX IF NOT EXISTS voice_spends_ref ON voice_spends (code_id, ref, created_at);
 CREATE INDEX IF NOT EXISTS voice_spends_time ON voice_spends (created_at);
+-- A spend is provisional until the voice server confirms usable audio.
+-- One hold covers every batch in the same charge.
+CREATE TABLE IF NOT EXISTS voice_holds (
+  token TEXT PRIMARY KEY,
+  deadline INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS voice_holds_deadline ON voice_holds (deadline);
 CREATE TRIGGER IF NOT EXISTS voice_spend_take AFTER INSERT ON voice_spends BEGIN
   UPDATE voice_batches SET remaining = remaining - NEW.chars WHERE session_id = NEW.batch_id;
 END;

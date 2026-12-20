@@ -28,7 +28,11 @@
     $('pvMine').hidden = !code;
     $('pvEnter').hidden = !!code;
     $('pvBuyTitle').textContent = code ? 'Add more time to your code' : 'Buy listening time';
-    if (!code) return;
+    if (!code) {
+      $('pvCode').textContent = '';
+      $('pvBalance').textContent = '';
+      return;
+    }
     $('pvCode').textContent = code;
     const line = $('pvBalance');
     line.textContent = 'Checking your balance…';
@@ -83,7 +87,13 @@
     buttons.forEach(b => { b.disabled = false; });
   }));
   // Coming back with the browser's Back button can restore the page with the buttons still off.
-  window.addEventListener('pageshow', e => { if (e.persisted) { buttons.forEach(b => { b.disabled = false; }); say(''); } });
+  function syncSavedCode() {
+    code = get(KEY);
+    say('');
+    showBalance();
+  }
+  window.addEventListener('storage', e => { if (!e.key || e.key === KEY) syncSavedCode(); });
+  window.addEventListener('pageshow', e => { if (e.persisted) { buttons.forEach(b => { b.disabled = false; }); syncSavedCode(); } });
 
   $('pvCopy').addEventListener('click', async () => {
     try { await navigator.clipboard.writeText(code); $('pvCopy').textContent = 'Copied'; }
@@ -92,6 +102,8 @@
   });
   $('pvForget').addEventListener('click', () => {
     if (!confirm('Forget this code on this device? Make sure you have it saved or emailed first.')) return;
+    set(ORDER_KEY, null);
+    try { sessionStorage.removeItem('ra_voice_return'); } catch (_) {}
     useCode(null);
     say('The code is no longer saved on this device.');
   });

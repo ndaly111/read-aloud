@@ -876,7 +876,7 @@ function startSpeak() {
     // Nothing to spend: say so up front instead of starting in a different voice.
     const pv = globalThis.paidVoices;
     const problem = !pv?.code() ? `${pv?.name(rawVoiceId) || 'This voice'} is a premium voice. Buy listening time (link under the voice menu), or pick a free Standard voice.`
-      : pv.noTimeLeft() ? 'You have no listening time left. Buy more (link under the voice menu), or pick a free Standard voice.'
+      : pv.noTimeLeft() && !pv.canReplay() ? 'You have no listening time left. Buy more (link under the voice menu), or pick a free Standard voice.'
       : null;
     if (problem) {
       showError(problem);
@@ -1020,7 +1020,8 @@ async function fetchPaidSegment(seg, voiceId, label) {
       details.stage = 'response';
       if (!r.ok) {
         const body = await r.json().catch(() => ({}));
-        throw Object.assign(new PaidVoiceError(r.status, body.error || `http-${r.status}`), { remaining: body.remaining });
+        throw Object.assign(new PaidVoiceError(r.status, body.error || `http-${r.status}`),
+          { remaining: body.remaining, canReplay: !!body.can_replay });
       }
       const remaining = r.headers.get('X-Credits-Remaining');
       if (remaining) globalThis.paidVoices?.noteRemaining(Number(remaining));
@@ -1054,7 +1055,7 @@ function paidFallbackNotice(voiceId, free, error) {
   const paidName = pv?.name(voiceId.slice(PAID_PREFIX.length)) || 'The paid voice';
   const freeName = (Object.values(NEURAL_VOICES).flat().find(v => v.id === free)?.name || 'a free voice').replace(/ \(.*\)$/, '');
   if (error.code === 'not_enough' || error.code === 'no_code') {
-    if (error.code === 'not_enough') pv?.noteRemaining(Number(error.remaining) || 0);
+    if (error.code === 'not_enough') pv?.noteRemaining(Number(error.remaining) || 0, !!error.canReplay);
     return `Your listening time ran out, so ${freeName} (free Standard voice) is reading the rest. Buy more time to keep ${paidName}.`;
   }
   if (error.code === 'unknown_code') {
@@ -1069,6 +1070,9 @@ async function fetchPaidOrFree(seg, voiceId, label) {
     try {
       return await fetchPaidSegment(seg, voiceId, label);
     } catch (e) {
+      // At zero the ledger can still authorize a 24-hour replay. Don't start
+      // a different voice if the very first section isn't eligible.
+      if (e.code === 'not_enough' && seg.checkReplay) throw e;
       // Another segment may have switched over while this one was in flight.
       if (!(paidFallback && paidFallback.voiceId === voiceId)) {
         const free = freeVoiceFor(voiceId);
@@ -1300,11 +1304,14 @@ async function useTimedNeuralSpeech(voiceId) {
 
   const key = hashText(text) + '|' + voiceId;
   let segments;
-  if (timedCache && timedCache.key === key) {
+  const paidCode = voiceId.startsWith('premium:') ? globalThis.paidVoices?.code() : null;
+  if (timedCache && timedCache.key === key && timedCache.paidCode === paidCode &&
+      (!paidCode || Date.now() - timedCache.created < 86400000)) {
     segments = timedCache.segments; // reuse already-fetched audio after a Stop
   } else {
     segments = segmentTextWithOffsets(text, segmentCharsForVoice(voiceId));
-    timedCache = { key, segments };
+    timedCache = { key, segments, paidCode, created: Date.now() };
+    preparedDownload = null;
   }
   if (!segments.length) { finish(); return; }
 
@@ -1328,6 +1335,7 @@ async function useTimedNeuralSpeech(voiceId) {
 
   startProgressLoop();
 
+  let firstSection = true;
   try {
     while (ownsSession()) {
       // A requested jump (word click / scrubber / resume) picks the segment.
@@ -1362,10 +1370,12 @@ async function useTimedNeuralSpeech(voiceId) {
         // few minutes" overnight). playTimedSegment swaps the src back.
         if (timed.i > 0) startSilentKeepAlive();
         setStatus(`Loading part ${timed.i + 1} of ${segments.length}...`);
+        seg.checkReplay = firstSection && paidCode && globalThis.paidVoices.noTimeLeft();
         await ensureTimedSegment(seg, voiceId, `${timed.i + 1}/${segments.length}`);
         if (!ownsSession()) return;
       }
 
+      firstSection = false;
       // Pause may have arrived while the request was in flight.
       while (isPaused && ownsSession()) {
         await new Promise(r => setTimeout(r, 150));
@@ -1413,6 +1423,12 @@ async function useTimedNeuralSpeech(voiceId) {
   } catch (error) {
     // A stopped reading's success OR failure must not touch a newer session.
     if (!ownsSession()) return;
+    if (error.code === 'not_enough' && firstSection) {
+      stopAll();
+      invalidateSavedReading();
+      showError('You have no listening time left for this section. Buy more or pick a free Standard voice.');
+      return;
+    }
     console.error('Timed TTS error:', error);
     globalThis.readerDiagnostics?.capture?.('reading_error', error, undefined,
       { ...error.ttsDiagnostic, code: ttsFailureCode(error) });

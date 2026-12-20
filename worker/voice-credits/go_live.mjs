@@ -58,19 +58,24 @@ async function stripe(method, p, params) {
 
 const steps = {
   // The five live products and prices (same script as test mode).
-  stripe() { console.log(run('node', ['setup_stripe.mjs', liveFile, '--live'])); },
+  stripe() { console.log(run(process.execPath, ['setup_stripe.mjs', path.resolve(liveFile), '--live'], { shell: false })); },
 
-  // Stripe only shows a webhook secret when the endpoint is created, so an endpoint whose secret we
-  // don't hold is replaced.
+  // Never delete an existing endpoint or its pending delivery history on a rerun.
   async webhook() {
     const url = WORKER_URL + '/webhook';
     const existing = (await stripe('GET', 'webhook_endpoints?limit=100')).data.filter(e => e.url === url);
-    if (existing.length === 1 && kept.STRIPE_WEBHOOK_SECRET) return console.log('webhook: already set up');
-    for (const e of existing) await stripe('DELETE', 'webhook_endpoints/' + e.id);
+    if (existing.length) {
+      const [e] = existing;
+      if (existing.length !== 1 || !kept.STRIPE_WEBHOOK_SECRET || e.id !== kept.STRIPE_WEBHOOK_ID ||
+          e.status !== 'enabled' || !EVENTS.every(ev => e.enabled_events.includes(ev)))
+        throw new Error('Review the existing Stripe endpoint, events and saved signing secret before continuing. No endpoint was deleted.');
+      return console.log('webhook: already set up');
+    }
     const params = { url, description: 'Read-Aloud premium voice credits' };
     EVENTS.forEach((ev, i) => { params[`enabled_events[${i}]`] = ev; });
     const made = await stripe('POST', 'webhook_endpoints', params);
     keep('STRIPE_WEBHOOK_SECRET', made.secret);
+    keep('STRIPE_WEBHOOK_ID', made.id);
     console.log('webhook: created ' + made.id);
   },
 
@@ -102,21 +107,40 @@ const steps = {
   'voice-server'() {
     if (!kept.SERVER_KEY) throw new Error('Run the "secrets" step first.');
     const script = [
-      'set -e', 'f=/home/ubuntu/tts.env',
+      'set -e', 'f=/home/ubuntu/tts.env', 'test -s "$f"', 'sudo -n -l systemctl restart tts-api >/dev/null',
       "sed -i '/^VOICE_CREDITS_URL=/d;/^VOICE_CREDITS_SERVER_KEY=/d' $f",
+      "echo >> $f",
       `echo 'VOICE_CREDITS_URL=${WORKER_URL}' >> $f`,
       `echo 'VOICE_CREDITS_SERVER_KEY=${kept.SERVER_KEY}' >> $f`,
-      'sudo -n systemctl restart tts-api && echo restarted tts-api',
+      'sudo -n systemctl restart tts-api', 'echo restarted tts-api',
     ].join('\n');
-    console.log(run('wsl.exe', ['-d', 'Ubuntu', '--', 'bash', '-s'], { input: script, shell: false }));
+    console.log(run('wsl.exe', ['-d', 'Ubuntu', '-u', 'ubuntu', '--', 'bash', '-s'], { input: script + '\n', shell: false }));
   },
 
   // Live smoke test: the voice server offers premium voices, the Worker answers, and a real live
   // Checkout Session opens under Managed Payments (then expired unpaid).
   async check() {
-    const voices = await (await fetch(VOICE_URL + '/api/premium/voices')).json();
+    let voices;
+    for (let i = 0; i < 15; i++) {
+      try {
+        const r = await fetch(VOICE_URL + '/api/premium/voices', { signal: AbortSignal.timeout(5000) });
+        if (r.ok) voices = await r.json();
+        if (voices?.available) break;
+      } catch {}
+      await new Promise(resolve => setTimeout(resolve, 2000));
+    }
+    if (!voices?.available) throw new Error('Voice server is not ready. Check the service and its configuration.');
     console.log(`voice server: available=${voices.available}, ${Object.keys(voices.voices || {}).length} voices`);
-    if (!voices.available) throw new Error('Voice server does not offer premium voices yet (is the server code on main and restarted?)');
+    const expected = JSON.parse(fs.readFileSync(path.join(HERE, '../../api/premium_voices.json'), 'utf8')).voices;
+    if (Object.keys(voices.voices).length !== Object.keys(expected).length ||
+        Object.entries(expected).some(([id, v]) => voices.voices['premium:' + id]?.rate !== v.rate))
+      throw new Error('The deployed voice catalog or rates differ from the release.');
+    // An invalid code checks the TTS -> Worker credentials without spending or calling Azure.
+    const probe = await fetch(VOICE_URL + '/api/tts/timed', { method: 'POST',
+      headers: { 'content-type': 'application/json', origin: 'https://read-aloud.com' },
+      body: JSON.stringify({ voice: 'premium:en-GB-SoniaNeural', text: 'Check', credit_code: 'invalid' }) });
+    if (probe.status !== 404 || (await probe.json()).error !== 'unknown_code')
+      throw new Error('Voice server did not reach the credits Worker with a valid server key.');
     const order = await (await fetch(WORKER_URL + '/order?session_id=cs_live_check')).json();
     if (order.ready !== false) throw new Error('Worker /order answered oddly: ' + JSON.stringify(order));
     const r = await fetch(WORKER_URL + '/checkout', { method: 'POST',
@@ -125,12 +149,15 @@ const steps = {
     const c = await r.json();
     if (!c.url) throw new Error('Checkout did not open: ' + JSON.stringify(c) + ' (Managed Payments approved? MAIL binding?)');
     await stripe('POST', `checkout/sessions/${c.session}/expire`);
-    console.log('checkout: live session opened and expired. Ready to merge launch/premium-voices into main.');
+    console.log('Live session opened and expired. Payment fulfillment, email delivery and refunds still need separate verification.');
   },
 };
 
-for (const name of wanted.length ? wanted : Object.keys(steps)) {
-  if (!steps[name]) throw new Error('Unknown step ' + name);
+const selected = wanted.length ? wanted : Object.keys(steps);
+for (const name of selected) if (!Object.hasOwn(steps, name)) throw new Error('Unknown step ' + name);
+if (selected.includes('secrets') && !(live.TURNSTILE_SECRET || kept.TURNSTILE_SECRET))
+  throw new Error('Add TURNSTILE_SECRET to the live environment before setup.');
+for (const name of selected) {
   console.log(`\n== ${name}`);
   await steps[name]();
 }

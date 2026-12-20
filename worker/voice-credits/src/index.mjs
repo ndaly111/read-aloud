@@ -1,8 +1,7 @@
 // Premium voice credits: sells character packs through Stripe and keeps the balance of each code.
 //   Browser:      POST /checkout, GET /order, POST /balance, POST /forgot
 //   Stripe:       POST /webhook
-//   Voice server: POST /spend before calling Azure, POST /release with the token from /spend if
-//                 Azure fails (Bearer SERVER_KEY)
+//   Voice server: POST /spend before Azure, then POST /commit or /release (Bearer SERVER_KEY)
 //   Nick:         GET /admin, POST /admin/move (password ADMIN_KEY)
 import { PACKS, lookupKey, STRIPE_VERSION } from './packs.mjs';
 import * as ledger from './ledger.mjs';
@@ -40,7 +39,9 @@ async function checkout(env, body) {
   if (body.code && !code) return fail('unknown_code', 404);
   try {
     const price = (await stripe(env, 'GET', 'prices?active=true&lookup_keys[]=' + lookupKey(body.pack))).data[0];
-    if (price?.unit_amount !== pack.cents) throw new Error('Price mismatch for ' + body.pack + ': rerun setup_stripe.mjs');
+    if (price?.unit_amount !== pack.cents || price.currency !== 'usd' || price.type !== 'one_time' ||
+        price.tax_behavior !== 'exclusive' || price.product !== 'premium_voice_credits_' + body.pack)
+      throw new Error('Price mismatch for ' + body.pack + ': rerun setup_stripe.mjs');
     const page = env.SITE_ORIGIN + '/premium-voices.html';
     const session = await stripe(env, 'POST', 'checkout/sessions', {
       mode: 'payment', 'line_items[0][price]': price.id, 'line_items[0][quantity]': '1',
@@ -49,6 +50,8 @@ async function checkout(env, body) {
       'metadata[kind]': 'voice_credits', 'metadata[chars]': String(pack.chars), 'metadata[code_id]': String(code?.id ?? ''),
       success_url: page + '?session_id={CHECKOUT_SESSION_ID}', cancel_url: page,
     });
+    if (!session.managed_payments?.enabled || session.livemode !== !!ledger.liveFlag(env))
+      throw new Error('Checkout mode or Managed Payments mismatch');
     return json({ url: session.url, session: session.id });
   } catch (e) {
     console.error(e.message);
@@ -80,6 +83,7 @@ async function webhook(request, env) {
     await ledger.recordRefund(env, object.payment_intent);
   } else if (['checkout.session.completed', 'checkout.session.async_payment_succeeded'].includes(event.type) &&
       object.metadata?.kind === 'voice_credits' && object.payment_status === 'paid') {
+    if (ledger.liveFlag(env) && !env.MAIL) return fail('mail_unavailable', 503);
     const order = await ledger.recordPurchase(env, object);
     if (!order.emailed_at) {   // a failed send throws, and Stripe's retry tries again
       if (env.MAIL) await sendPurchase(env, order);
@@ -94,9 +98,11 @@ async function order(env, url) {
   const id = url.searchParams.get('session_id') || '';
   if (!/^cs_[A-Za-z0-9_]{1,200}$/.test(id)) return fail('bad_session', 400);
   const o = await ledger.getOrder(env, id);
-  if (!o) return json({ ready: false });
+  if (!o || o.livemode !== ledger.liveFlag(env)) return json({ ready: false });
   // The link stays in browser history, so it only reveals the code for the first hour.
-  return json({ ready: true, code: ledger.now() - o.created_at < 3600 ? o.code : null, order_no: o.order_no, chars: o.chars });
+  const moved = o.origin.startsWith('move:') && o.created_at <= o.code_created;
+  const reveal = !o.refunded_at && !moved && ledger.now() - o.created_at < 3600;
+  return json({ ready: true, code: reveal ? o.code : null, order_no: o.order_no, chars: o.chars });
 }
 
 async function forgot(env, body, ip, ctx) {
@@ -123,13 +129,17 @@ async function server(env, path, body) {
   if (path === '/spend' && !(Number.isInteger(body.chars) && body.chars > 0 && body.chars <= 100000)) return fail('bad_chars', 400);
   const code = await ledger.findCode(env, body.code);
   if (!code) return fail('unknown_code', 404);
-  if (path === '/release') {
+  if (path === '/release' || path === '/commit') {
     if (typeof body.token !== 'string') return fail('bad_token', 400);
+    if (path === '/commit') return await ledger.commit(env, code.id, body.ref, body.token)
+      ? json({ ok: true }) : fail('hold_gone', 409);
     await ledger.release(env, code.id, body.ref, body.token);
     return json({ ok: true });
   }
   const result = await ledger.spend(env, code.id, body.ref, body.chars);
-  return result.ok ? json(result) : json({ ok: false, error: 'not_enough', remaining: result.remaining }, 402);
+  if (result.pending) return fail('pending', 503);
+  return result.ok ? json(result) : json({ ok: false, error: 'not_enough', remaining: result.remaining,
+    ...(result.can_replay && { can_replay: true }) }, 402);
 }
 
 async function admin(request, env, path) {
@@ -172,7 +182,7 @@ async function route(request, env, ctx, url, cors) {
   if (['/checkout', '/order', '/balance', '/forgot'].includes(path)) return browser(request, env, ctx, url, cors);
   if (path === '/webhook' && request.method === 'POST') return webhook(request, env);
   if (path === '/admin' || path === '/admin/move') return admin(request, env, path);
-  if ((path === '/spend' || path === '/release') && request.method === 'POST') {
+  if (['/spend', '/commit', '/release'].includes(path) && request.method === 'POST') {
     if (!await sameSecret((request.headers.get('authorization') || '').replace(/^Bearer /, ''), env.SERVER_KEY)) return fail('bad_key', 401);
     const body = await request.json().catch(() => null);
     return body && typeof body === 'object' ? server(env, path, body) : fail('bad_json', 400);
@@ -181,6 +191,7 @@ async function route(request, env, ctx, url, cors) {
 }
 
 export default {
+  async scheduled(_event, env) { await ledger.expireHolds(env); },
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const origin = request.headers.get('Origin');

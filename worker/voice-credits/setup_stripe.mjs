@@ -27,12 +27,13 @@ for (const [id, pack] of Object.entries(PACKS)) {
   const productId = 'premium_voice_credits_' + id;
   const hours = pack.chars / CHARS_PER_HOUR;
   const product = { name: `Premium voice credits: ${pack.chars.toLocaleString('en-US')} characters`, tax_code: TAX_CODE,
-    description: `About ${hours} ${hours === 1 ? 'hour' : 'hours'} of listening at 1x speed on Read-Aloud.com. Valid for 12 months.` };
+    description: `About ${hours} ${hours === 1 ? 'hour' : 'hours'} at 1x with Premium voices on Read-Aloud.com. Advanced Premium uses 1.5 times the credits. Credits never expire.` };
   if (await stripe('GET', 'products/' + productId)) await stripe('POST', 'products/' + productId, product);
   else await stripe('POST', 'products', { id: productId, ...product });
 
   const found = (await stripe('GET', 'prices?active=true&lookup_keys[]=' + lookupKey(id))).data[0];
-  if (found && found.unit_amount === pack.cents && found.product === productId) {
+  if (found && found.unit_amount === pack.cents && found.product === productId &&
+      found.currency === 'usd' && found.tax_behavior === 'exclusive' && found.type === 'one_time') {
     console.log(id, 'already correct', found.id);
     continue;
   }

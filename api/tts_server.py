@@ -27,6 +27,7 @@ import re
 import sqlite3
 import time
 from collections import OrderedDict
+from contextlib import asynccontextmanager, suppress
 from datetime import datetime, timezone
 from threading import Lock
 from typing import Optional
@@ -118,7 +119,20 @@ def _usage_log(voice: str, char_count: int, cache_hit: bool, duration_ms: int) -
         # never let telemetry failure surface to the user
         print(f"[tts] usage_log error: {e}")
 
+@asynccontextmanager
+async def _lifespan(app):
+    cleanup = asyncio.create_task(premium_engine.maintain_cache()) if premium_engine.configured() else None
+    try:
+        yield
+    finally:
+        if cleanup:
+            cleanup.cancel()
+            with suppress(asyncio.CancelledError):
+                await cleanup
+
+
 app = FastAPI(
+    lifespan=_lifespan,
     title="Read-Aloud TTS API",
     description="High-quality text-to-speech using neural voices",
     version="1.0.0"

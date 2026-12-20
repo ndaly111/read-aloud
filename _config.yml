@@ -40,6 +40,8 @@ exclude:
   - docs            # design specs, internal only
   - hooks           # git hooks, internal only
   - scripts         # dev/test tooling, internal only
+  - worker          # Cloudflare source and deployment scripts
+  - api             # voice server source and configuration
   - CLAUDE.md
 
 # Collections
