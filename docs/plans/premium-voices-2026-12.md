@@ -1,8 +1,11 @@
 # Premium voice credits — agreed plan (2026-12-18)
 
 ## What readers get
-Prepaid hours on Microsoft's paid (Azure) voices that were pulled from the free tier:
-Sonia, Libby, Ryan, Thomas (UK), Denise, Henri (FR), Katja, Conrad (DE), Elsa (IT).
+Prepaid hours on Microsoft's paid (Azure) voices. DECIDED (Nick 12/19): credits unlock EVERY paid Azure voice,
+not just Sonia - api/premium_voices.json, built by api/build_premium_catalog.py = Azure standard-neural GA voices
+not on the free Edge list (246 voices, 32 languages on 12/19; includes Sonia, Libby, Ryan, Thomas, Denise, Henri,
+Katja, Conrad, Elsa). Excluded: HD/Dragon and MAI-Voice variants (may bill above the standard rate) and Preview
+voices (can change or vanish). Re-run the builder when Microsoft adds/retires voices.
 Standard neural only — no HD voices, and never a voice that is free on the site today.
 An hour is an hour on any of them (billed internally per character, ~54,000 chars per hour).
 
@@ -110,7 +113,9 @@ each with a sample clip; check whether Azure speaking styles (e.g. cheerful) are
   - Premium voices need their own ids (e.g. a premium flag), so RETIRED_VOICES (Sonia -> Hollie etc.) never
     swaps a paid request onto the free voice.
   - Leak check above.
-- Decide the launch list: the 9 voices at the top, or the whole Azure catalog (could be hundreds).
+- Launch list DECIDED 12/19: the whole catalog (see top).
+- Billing: readers are charged what Azure bills - CJK ideographs (and kana/Hangul/full-width, conservatively)
+  count 2 per character (premium_engine.billable_chars). Hours estimates for those languages are about half.
 - Ledger change 12/19: voice_spends key is now (token, batch_id) so a ref can be charged again after 24h. Not deployed,
   so schema.sql is fine as is; the LOCAL dev D1 still has the old table (drop voice_spends there before dev testing).
 - Test-mode run 12/18 (real Stripe Checkout, card 4242, $5 pack): checkout -> webhook 200 -> code shown and saved,
