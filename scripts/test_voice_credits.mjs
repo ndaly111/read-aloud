@@ -415,7 +415,7 @@ test('voice ratings: one changeable vote per voice per visitor, hashed, shown to
   assert.ok(page.text.includes('Voice ratings') && page.text.includes('hi-IN-Aarti') && page.text.includes('Sonia (Advanced)'));
 });
 
-test('nightly report emails Nick purchases, characters, outstanding cost and ratings', async () => {
+test('morning report emails Nick purchases, characters, outstanding cost and ratings', async () => {
   const s = setup({ REPORT_TO: 'nick@example.com' });
   await s.webhook(s.bought('a'));
   await s.spend(await s.codeOf('a'), 5000, 'x');
@@ -428,7 +428,17 @@ test('nightly report emails Nick purchases, characters, outstanding cost and rat
   s.mail.length = 0;
   await worker.scheduled({ cron: '* * * * *' }, s.env);
   assert.equal(s.mail.length, 0, 'the minute job sends nothing');
-  await worker.scheduled({ cron: '5 2 * * *' }, s.env);
+  const cron = '0 11,12 * * *';
+  await worker.scheduled({ cron, scheduledTime: Date.UTC(2026, 11, 23, 11) }, s.env);
+  assert.equal(s.mail.length, 0, '6 am Eastern in winter: not yet');
+  await worker.scheduled({ cron, scheduledTime: Date.UTC(2027, 6, 1, 12) }, s.env);
+  assert.equal(s.mail.length, 0, '8 am Eastern in summer: already sent');
+  await worker.scheduled({ cron, scheduledTime: Date.UTC(2027, 6, 1, 11) }, s.env);
+  assert.equal(s.mail.length, 1, '7 am Eastern in summer');
+  await worker.scheduled({ cron, scheduledTime: Date.UTC(2026, 11, 23, 12) }, s.env);
+  assert.equal(s.mail.length, 2, '7 am Eastern in winter');
+  s.mail.length = 0;
+  assert.equal((await s.call('/admin/report', { body: {}, headers: { authorization: 'Basic ' + btoa('nick:admin-key') } })).status, 200);
   assert.equal(s.mail.length, 1);
   const m = s.mail[0];
   assert.equal(m.to, 'nick@example.com');
@@ -438,10 +448,40 @@ test('nightly report emails Nick purchases, characters, outstanding cost and rat
     assert.ok(m.text.includes(want), `report should include "${want}"
 ${m.text}`);
   const toml = fs.readFileSync(new URL('../worker/voice-credits/wrangler.toml', import.meta.url), 'utf8');
-  assert.ok(toml.includes('"5 2 * * *"'), 'the report cron is scheduled');
+  assert.ok(toml.includes('"0 11,12 * * *"'), 'the report cron is scheduled');
   const auth = { authorization: 'Basic ' + btoa('nick:admin-key') };
   assert.equal((await s.call('/admin/report', { body: {}, headers: auth })).status, 200);
   assert.equal(s.mail.length, 2, 'admin can send one now');
+});
+
+test('morning report: usage for yesterday, the week, the month and month by month, on Eastern days', async () => {
+  const s = setup({ REPORT_TO: 'nick@example.com' });
+  await s.webhook(s.bought('a'));
+  await s.webhook(s.bought('b', { pack: '385k' }));
+  const at = (y, m, d, h) => Date.UTC(y, m, d, h) / 1000;
+  const moveSale = (id, when) => s.db.prepare('UPDATE voice_batches SET created_at = ? WHERE payment_intent = ?').run(when, 'pi_' + id);
+  moveSale('a', at(2026, 11, 20, 17));
+  moveSale('b', at(2027, 2, 9, 17));
+  const batch = s.db.prepare("SELECT session_id, code_id FROM voice_batches WHERE payment_intent = 'pi_a'").get();
+  const spend = (chars, when) => s.db.prepare('INSERT INTO voice_spends (code_id, ref, token, batch_id, chars, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+    .run(batch.code_id, 'r' + when, 't' + when, batch.session_id, chars, when);
+  spend(1000, at(2026, 11, 21, 12));
+  spend(200, at(2027, 2, 1, 4));      // 11 pm Eastern on Feb 28: February
+  spend(30, at(2027, 2, 2, 12));      // March, an earlier week
+  spend(4, at(2027, 2, 14, 3));       // Sat Mar 13, 10 pm Eastern: this week
+  spend(500, at(2027, 2, 14, 5));     // Sun Mar 14 midnight, the day the clocks change
+  spend(7000, at(2027, 2, 15, 4));    // Mon Mar 15 midnight Eastern: today, not counted yet
+  s.mail.length = 0;
+  await worker.scheduled({ cron: '0 11,12 * * *', scheduledTime: at(2027, 2, 15, 11) * 1000 }, s.env);
+  assert.equal(s.mail.length, 1);
+  const { text } = s.mail[0];
+  for (const want of ['Yesterday (Sun, Mar 14): 500 characters', 'This week (Mar 8 to Mar 14): 504 characters',
+    'This month (Mar 1 to Mar 14): 534 characters', '- March 2027 so far: 534 characters', '- February 2027: 200 characters',
+    '- January 2027: 0 characters', '- December 2026: 1,000 characters'])
+    assert.ok(text.includes(want), `report should include "${want}"\n${text}`);
+  assert.match(text, /March 2027 so far: .*1 purchase, \$10\.00/);
+  assert.match(text, /December 2026: .*1 purchase, \$2\.50/);
+  assert.ok(!text.includes('November 2026'), 'starts at the first sale');
 });
 
 test('Nick gets one alert per sale and one per refund, never repeated', async () => {

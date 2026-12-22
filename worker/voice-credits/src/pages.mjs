@@ -101,7 +101,7 @@ The ${num(b.remaining)} characters left on it have been removed from the code.
 Admin page: ${env.WORKER_ORIGIN || ''}/admin`);
 }
 
-// Nick's nightly email (12/20): purchases, characters used vs outstanding, cost of what is owed, ratings.
+// Nick's morning email (12/20): usage by day, week and month, purchases, characters used vs outstanding, cost of what is owed, ratings.
 export function sendReport(env, d) {
   const pct = (up, down) => up + down ? Math.round(100 * up / (up + down)) + '% liked' : 'no votes';
   const totalVotes = d.ratings.reduce((n, r) => n + r.up + r.down, 0);
@@ -109,7 +109,21 @@ export function sendReport(env, d) {
   const lines = d.ratings.map(r => `- ${voiceName(r.voice)} (${voiceLanguage(r.voice)}): ${r.up} like, ${r.down} dislike, ` +
     `${pct(r.up, r.down)}${r.day ? `, ${r.day} new today` : ''}`);
   const day = new Date().toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'America/New_York' });
+  const eastern = (s, options) => new Date(s * 1000).toLocaleDateString('en-US', { timeZone: 'America/New_York', ...options });
+  const short = s => eastern(s, { month: 'short', day: 'numeric' });
+  const span = p => `${short(p.from)} to ${short(p.to - 1)}`;
+  const used = p => `${num(p.chars)} characters, ${hours(p.chars)}, Microsoft cost ${azureCost(p.chars)}; ` +
+    `${p.orders} ${p.orders === 1 ? 'purchase' : 'purchases'}, ${money(p.sales)}`;
+  const u = d.usage;
   const text = `Read-Aloud premium voices, ${day}
+
+USAGE (through midnight Eastern)
+Yesterday (${eastern(u.day.from, { weekday: 'short', month: 'short', day: 'numeric' })}): ${used(u.day)}
+This week (${span(u.week)}): ${used(u.week)}
+This month (${span(u.month)}): ${used(u.month)}
+
+MONTH BY MONTH
+${u.months.map((m, i) => `- ${eastern(m.from, { month: 'long', year: 'numeric' })}${i ? '' : ' so far'}: ${used(m)}`).join('\n')}
 
 PURCHASES
 Last 24 hours: ${d.orders_day} ${d.orders_day === 1 ? 'purchase' : 'purchases'}, ${money(d.sales_day)} before tax and fees

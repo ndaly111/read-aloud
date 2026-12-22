@@ -196,9 +196,49 @@ async function funnel(env, since) {
 }
 const FUNNEL_START = Date.UTC(2026, 11, 20, 19) / 1000;   // page counting began 12/20
 
-// Figures for Nick's nightly email: last 24 hours and all time, live money only.
-export async function report(env) {
-  const t = now(), since = t - 86400, live = liveFlag(env);
+// Nick's calendar is Eastern time.
+const EASTERN = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hourCycle: 'h23',
+  year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric' });
+export function eastern(t) {
+  const p = Object.fromEntries(EASTERN.formatToParts(new Date(t * 1000)).map(x => [x.type, Number(x.value)]));
+  return { year: p.year, month: p.month - 1, day: p.day, hour: p.hour };
+}
+// Unix seconds of midnight Eastern; day and month may run over or under, as in Date.UTC.
+function easternMidnight(year, month, day) {
+  const t = Date.UTC(year, month, day, 5) / 1000;      // midnight in winter, 1 am in summer
+  return t - eastern(t).hour * 3600;
+}
+
+// Characters read and sales over whole Eastern days, all ending at last midnight: yesterday, the week
+// (Monday to Sunday) and month yesterday belongs to, and each month back to the first sale (12 at most).
+async function usage(env, t) {
+  const live = liveFlag(env), today = eastern(t);
+  const end = easternMidnight(today.year, today.month, today.day);
+  const y = eastern(end - 1);
+  const weekday = (new Date(Date.UTC(y.year, y.month, y.day)).getUTCDay() + 6) % 7;   // Monday = 0
+  const total = async (from, to) => {
+    const spent = await env.DB.prepare(`SELECT COALESCE(SUM(s.chars), 0) AS chars FROM voice_spends s
+      JOIN voice_batches b ON b.session_id = s.batch_id
+      WHERE s.created_at >= ? AND s.created_at < ? AND b.livemode = ?`).bind(from, to, live).first();
+    const sold = await env.DB.prepare(`SELECT COUNT(*) AS orders,
+        COALESCE(SUM(CASE WHEN refunded_at IS NULL THEN subtotal_cents END), 0) AS sales
+      FROM voice_batches WHERE created_at >= ? AND created_at < ? AND livemode = ?`).bind(from, to, live).first();
+    return { from, to, chars: spent.chars, orders: sold.orders, sales: sold.sales };
+  };
+  const first = await env.DB.prepare('SELECT MIN(created_at) AS t FROM voice_batches WHERE livemode = ?').bind(live).first();
+  const months = [];
+  for (let i = 0; i < 12; i++) {
+    const from = easternMidnight(y.year, y.month - i, 1), to = i ? months[i - 1].from : end;
+    if (i && to <= (first.t ?? end)) break;
+    months.push(await total(from, to));
+  }
+  return { day: await total(easternMidnight(y.year, y.month, y.day), end),
+    week: await total(easternMidnight(y.year, y.month, y.day - weekday), end), month: months[0], months };
+}
+
+// Figures for Nick's morning email: last 24 hours, all time and usage by period, live money only.
+export async function report(env, t = now()) {
+  const since = t - 86400, live = liveFlag(env);
   const money = await env.DB.prepare(`SELECT
       COUNT(*) AS orders_all, COUNT(refunded_at) AS refunds_all,
       COALESCE(SUM(CASE WHEN refunded_at IS NULL THEN subtotal_cents END), 0) AS sales_all,
@@ -211,7 +251,7 @@ export async function report(env) {
     JOIN voice_batches b ON b.session_id = s.batch_id WHERE s.created_at >= ? AND b.livemode = ?`).bind(since, live).first();
   const ratings = await env.DB.prepare(`SELECT voice, SUM(score = 1) AS up, SUM(score = -1) AS down,
       SUM(updated_at >= ?) AS day FROM voice_ratings GROUP BY voice ORDER BY COUNT(*) DESC, voice`).bind(since).all();
-  return { ...money, used_day: usedDay.chars, ratings: ratings.results,
+  return { ...money, used_day: usedDay.chars, ratings: ratings.results, usage: await usage(env, t),
     funnel_day: await funnel(env, since), funnel_all: await funnel(env, FUNNEL_START) };
 }
 

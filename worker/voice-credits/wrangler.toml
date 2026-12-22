@@ -15,7 +15,7 @@ account_id = "d36f6a50c928a16dc27e0e789a94617f"
 #   -d '{"order":"RA-XXXXXX","email":"new@example.com"}'
 # Kill switch: PREMIUM_ENABLED = "false" and redeploy; stops sales and all paid reading at once.
 [triggers]
-crons = ["* * * * *", "5 2 * * *"]   # minute: release stale holds; 02:05 UTC: Nick's nightly report
+crons = ["* * * * *", "0 11,12 * * *"]   # minute: release stale holds; 11:00/12:00 UTC: Nick's 7 am Eastern report
 
 [vars]
 PREMIUM_ENABLED = "true"
@@ -23,7 +23,7 @@ SITE_ORIGIN = "https://read-aloud.com"
 FROM_ADDRESS = "credits@read-aloud.com"
 REPLY_TO = "admin@read-aloud.com"
 WORKER_ORIGIN = "https://read-aloud-voice-credits.ndaly111.workers.dev"
-# REPORT_TO (Nick's address for the nightly report) is a secret, so it stays out of the public repo.
+# REPORT_TO (Nick's address for the morning report) is a secret, so it stays out of the public repo.
 
 # Cloudflare Email Service. Mail to readers needs the Workers Paid plan and read-aloud.com set up as
 # a sending domain; without those only verified addresses receive anything.

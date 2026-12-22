@@ -7,8 +7,10 @@ import { PACKS, lookupKey, STRIPE_VERSION } from './packs.mjs';
 import * as ledger from './ledger.mjs';
 import { sendPurchase, sendMoved, sendOrders, adminPage, sendReport, sendSaleAlert, sendRefundAlert } from './pages.mjs';
 
-// Nightly report to Nick: 02:05 UTC = 9:05 pm Eastern (10:05 pm in summer). Must match wrangler.toml.
-export const DAILY_REPORT_CRON = '5 2 * * *';
+// Morning report to Nick at 7 am Eastern. Cron runs on UTC, so it fires at 11:00 and 12:00 and only the one
+// that is 7 am in New York sends (summer and winter). Must match wrangler.toml.
+export const DAILY_REPORT_CRON = '0 11,12 * * *';
+const REPORT_HOUR = 7;
 
 const json = (body, status = 200, headers = {}) =>
   Response.json(body, { status, headers: { 'cache-control': 'no-store', ...headers } });
@@ -169,7 +171,7 @@ async function admin(request, env, path) {
     return new Response(adminPage(env, await ledger.adminTotals(env)),
       { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } });
   }
-  // Send tonight's report now (testing). JSON-only like /admin/move.
+  // Send the morning report now (testing). JSON-only like /admin/move.
   if (path === '/admin/report' && request.method === 'POST') {
     if (!(request.headers.get('content-type') || '').startsWith('application/json')) return fail('json_only', 415);
     if (!env.REPORT_TO || !env.MAIL) return fail('not_configured', 503);
@@ -236,7 +238,10 @@ async function route(request, env, ctx, url, cors) {
 export default {
   async scheduled(event, env) {
     if (event.cron === DAILY_REPORT_CRON) {
-      if (env.REPORT_TO && env.MAIL) await sendReport(env, await ledger.report(env));
+      const at = Math.floor(event.scheduledTime / 1000);
+      if (ledger.eastern(at).hour !== REPORT_HOUR) return;
+      if (env.REPORT_TO && env.MAIL) await sendReport(env, await ledger.report(env, at));
+      else console.warn('Morning report skipped: REPORT_TO or MAIL is not set');
       return;
     }
     await ledger.expireHolds(env);
