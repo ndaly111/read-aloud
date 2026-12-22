@@ -61,6 +61,7 @@ ${shop(env)}
 ${sign}`);
 
 const AZURE_USD_PER_MILLION = 16;
+const azureCost = chars => money(chars / 1e6 * AZURE_USD_PER_MILLION * 100);
 
 const LANGUAGES = { 'en-GB': 'English (UK)', 'en-US': 'English (US)', 'fr-FR': 'French', 'fr-CA': 'French (Canada)',
   'de-DE': 'German', 'it-IT': 'Italian', 'es-ES': 'Spanish (Spain)', 'es-MX': 'Spanish (Mexico)',
@@ -105,7 +106,6 @@ export function sendReport(env, d) {
   const pct = (up, down) => up + down ? Math.round(100 * up / (up + down)) + '% liked' : 'no votes';
   const totalVotes = d.ratings.reduce((n, r) => n + r.up + r.down, 0);
   const newVotes = d.ratings.reduce((n, r) => n + r.day, 0);
-  const owedCost = money(d.owed / 1e6 * AZURE_USD_PER_MILLION * 100);
   const lines = d.ratings.map(r => `- ${voiceName(r.voice)} (${voiceLanguage(r.voice)}): ${r.up} like, ${r.down} dislike, ` +
     `${pct(r.up, r.down)}${r.day ? `, ${r.day} new today` : ''}`);
   const day = new Date().toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'America/New_York' });
@@ -119,7 +119,7 @@ CHARACTERS
 Sold: ${num(d.sold)}
 Used: ${num(d.used)} (${num(d.used_day)} in the last 24 hours)
 Outstanding: ${num(d.owed)} (${hours(d.owed)})
-Cost to serve the outstanding characters: about ${owedCost} (Microsoft, at $${AZURE_USD_PER_MILLION} per million)
+Cost to serve the outstanding characters: about ${azureCost(d.owed)} (Microsoft, at $${AZURE_USD_PER_MILLION} per million)
 
 BUYING PAGE
 Last 24 hours: ${funnelLine(d.funnel_day)}
@@ -147,8 +147,9 @@ h1{font-style:italic;font-weight:400}.test{background:#f4d75e;padding:8px 12px}
 ${liveFlag(env) ? '' : '<p class="test">TEST MODE: no real money on this page.</p>'}
 ${env.PREMIUM_ENABLED === 'true' ? '' : '<p class="test">Premium voices are switched OFF.</p>'}
 <div class="cards">${card('Sales before tax and fees', money(d.sales_cents), `${d.orders} orders, ${d.refunds} refunded`)}
-${chars('Sold', d.sold)}${chars('Used', d.used)}${chars('Still owed to readers', d.owed)}
-${card('Est. Microsoft bill this month', money(d.month_chars / 1e6 * AZURE_USD_PER_MILLION * 100), `${num(d.month_chars)} characters at $${AZURE_USD_PER_MILLION} per million`)}</div>
+${chars('Sold', d.sold)}${chars('Used', d.used)}
+${card('Still owed to readers', num(d.owed), `characters, ${hours(d.owed)}<br>Est. Microsoft cost to serve: <strong>${azureCost(d.owed)}</strong>`)}
+${card('Est. Microsoft bill this month', azureCost(d.month_chars), `${num(d.month_chars)} characters at $${AZURE_USD_PER_MILLION} per million`)}</div>
 <div class="scroll"><table><tr><th>Order</th><th>Date</th><th>Email</th><th>Price</th><th>Bought</th><th>Left</th></tr>
 ${d.recent.map(o => `<tr><td>${esc(o.order_no)}</td><td>${date(o.created_at)}</td><td>${esc(o.email)}</td><td>${money(o.subtotal_cents)}</td><td>${num(o.chars)}</td><td>${o.refunded_at ? 'Refunded' : num(left(o))}</td></tr>`).join('')}
 </table></div>
