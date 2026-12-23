@@ -44,11 +44,17 @@
 
   function updatePurchase() {
     const price = (selectedPack().dataset.cents / 100).toFixed(2).replace(/\.00$/, '');
-    $('pvBuyTitle').textContent = code ? 'Top up your code' : 'Choose your pack';
+    $('pvBuyTitle').textContent = !code ? 'Choose your pack' : document.body.classList.contains('pv-b') ? 'Refill your code' : 'Top up your code';
     $('pvCta').textContent = (code ? 'Add $' : 'Continue with $') + price;
     $('pvCheckoutStatus').textContent = '';
   }
-  $('pvPacks').addEventListener('change', updatePurchase);
+  let picked = false;
+  $('pvPacks').addEventListener('change', e => {
+    updatePurchase();
+    if (!e.isTrusted) return;
+    picked = true;
+    window.raAB?.track('buy', 'pack');
+  });
 
   function toggleAccess(open) {
     $('pvEnter').hidden = !open;
@@ -167,8 +173,8 @@
     setBusy(true);
     status.textContent = 'Opening the payment page…';
     try {
-      const r = await api('/checkout', { pack, code: code || undefined });
-      if (r.url) { set(ORDER_KEY, r.session); location.href = r.url; return; }
+      const r = await api('/checkout', { pack, code: code || undefined, ab: window.raAB?.seen() });
+      if (r.url) { window.raAB?.checkedOut(); set(ORDER_KEY, r.session); location.href = r.url; return; }
       status.textContent = r.status === 404 ? 'The saved code no longer works. Forget it on this device, then try again.'
         : r.error === 'off' ? 'Premium voices are not on sale right now.' : TROUBLE;
     } catch (_) { status.textContent = TROUBLE; }
@@ -248,6 +254,7 @@
     if (!voices.length) return;
     const count = voices.filter(v => v.hd).length;
     $('pv-total').textContent = voices.length;
+    document.querySelectorAll('.pv-total').forEach(el => { el.textContent = voices.length; });
     $('pv-standardCount').textContent = voices.length - count;
     $('pv-advancedCount').textContent = count;
     $('pv-advanced').hidden = !count;
@@ -275,6 +282,7 @@
     audio.onended = () => { audio.currentTime = 0; playerState(); };
     $('pv-play').onclick = () => {
       if (!audio.paused) return audio.pause();
+      window.raAB?.track('buy', 'play');
       if (audio.error) audio.load();
       audio.play().catch(err => {
         if (err.name !== 'AbortError') $('pv-playing').textContent = 'Audio unavailable';
@@ -334,6 +342,20 @@
   let session = window.pvReturn;   // set in the page head, which also cleans the address
   try { session = session || sessionStorage.getItem('ra_voice_return'); } catch (_) {}
   showBalance();
+
+  // A/B test: which version of this page to show. Readers who already have a code are not added to it.
+  function showVersion(version) {
+    if (version === 'B') {
+      document.body.classList.add('pv-b');
+      if (!picked) packs.find(input => input.dataset.pack === '385k').checked = true;
+      updatePurchase();
+    }
+    document.documentElement.classList.remove('pv-wait');
+  }
+  if (window.raAB) window.raAB.choose('buy', !code && !session).then(showVersion, () => showVersion('A'));
+  else showVersion('A');
+  if (!session) window.raAB?.track('home', 'goal');   // only counts readers who saw the homepage note
+
   // Buying-page funnel: every load is a view; the first load per browser per day is a visitor.
   // Coming back from Stripe is not a new visit. Totals only; nothing identifies the reader.
   if (!session) {

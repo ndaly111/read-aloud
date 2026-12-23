@@ -137,3 +137,21 @@ body { background: var(--paper); }
  #ra-layout .packline { padding: 0 5px; }
  #ra-layout .intro h1 { font-size: 33px; }
 }
+
+/* Version B of the page (A/B test 12/22, ab.js): same elements, hours first, prices on the right. */
+.pv-wait #ra-layout :is(.intro, .columns) { visibility: hidden; }
+body:not(.pv-b) #ra-layout .only-b, .pv-b #ra-layout .only-a { display: none; }
+#ra-layout .intro .deal { font-size: clamp(19px, 2.4cqw, 24px); }
+#ra-layout .deal strong { font-weight: 650; }
+#ra-layout .promises { list-style: none; padding: 0; margin: 20px 0 0; display: grid; gap: 9px; }
+#ra-layout .promises li { position: relative; margin: 0; padding-left: 27px; }
+#ra-layout .promises li::before { content: '✓'; position: absolute; left: 0; color: var(--red); font-weight: 700; background: none; }
+.pv-b #ra-layout .pack { grid-template-columns: auto 1fr auto; gap: 0 12px; min-height: 58px; padding: 9px 13px; margin-bottom: 8px; border: 1px solid var(--line); border-radius: 3px; }
+.pv-b #ra-layout .pack:has(:checked) { border-color: var(--red); box-shadow: inset 0 0 0 1px var(--red); font-weight: inherit; }
+.pv-b #ra-layout .pack .price { display: contents; }
+.pv-b #ra-layout .pack input { grid-area: 1 / 1 / 3 / 2; }
+.pv-b #ra-layout .pack .time { grid-area: 1 / 2 / 2 / 3; text-align: left; font-size: 17px; font-weight: 600; }
+.pv-b #ra-layout .pack .time::after { content: ' of listening'; }
+.pv-b #ra-layout .pack > span:nth-child(2) { grid-area: 2 / 2 / 3 / 3; font-size: 13px; font-weight: 400; color: var(--sub); }
+.pv-b #ra-layout .pack > span:nth-child(2)::after { content: ' characters'; }
+.pv-b #ra-layout .pack .price > [aria-hidden] { grid-area: 1 / 3 / 3 / 4; font: 550 21px var(--font-display); }

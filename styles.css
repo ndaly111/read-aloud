@@ -2151,6 +2151,8 @@ body.focus-mode .controls { flex: none; }
 }
 .note-banner[hidden] { display: none; }
 .note-banner p { margin: 0 0 0.45rem; max-width: none; }
+.note-banner p.note-line { margin: 0; }
+.note-banner [data-ab][hidden] { display: none; }
 .note-kicker {
   font-family: var(--font-mono);
   font-size: 0.72rem;
