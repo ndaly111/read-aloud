@@ -101,6 +101,19 @@ The ${num(b.remaining)} characters left on it have been removed from the code.
 Admin page: ${env.WORKER_ORIGIN || ''}/admin`);
 }
 
+// One test in the morning email: the score of each version, then where the decision stands.
+function testLines(t) {
+  const percent = (n, of) => of ? (Math.round(1000 * n / of) / 10) + '%' : '0%';
+  const arms = t.arms.map(a => `- ${a.variant}, ${a.label}: ${num(a.visitors)} visitors, ${num(a.goals)} ${t.goal} (${percent(a.goals, a.visitors)})` +
+    (t.test === 'buy' ? `, ${num(a.plays)} played a sample, ${num(a.packs)} picked a pack` : '') + `, ${a.orders} bought, ${money(a.cents)}`);
+  const won = t.winner && t.arms.find(a => a.variant === t.winner);
+  const status = !t.started ? 'No visitors yet.'
+    : won ? `WINNER: ${won.variant}, ${won.label}. Everyone has seen it since ${date(t.decided_at)}.`
+    : t.ended_at ? `Day ${t.days}: planned size reached with no clear winner, so all versions keep running until one pulls ahead.`
+    : `Day ${t.days}: still running. Planned size is ${num(t.planned)} visitors per version.`;
+  return `${t.name}. ${status}\n${arms.join('\n')}`;
+}
+
 // Nick's morning email (12/20): usage by day, week and month, purchases, characters used vs outstanding, cost of what is owed, ratings.
 export function sendReport(env, d) {
   const pct = (up, down) => up + down ? Math.round(100 * up / (up + down)) + '% liked' : 'no votes';
@@ -139,7 +152,7 @@ BUYING PAGE
 Last 24 hours: ${funnelLine(d.funnel_day)}
 Since 12/20: ${funnelLine(d.funnel_all)}
 
-RATINGS
+${(d.tests || []).length ? `PAGE TESTS\n${d.tests.map(testLines).join('\n\n')}\n\n` : ''}RATINGS
 New in the last 24 hours: ${newVotes}. All time: ${totalVotes}.
 ${lines.length ? lines.join('\n') : 'No ratings yet.'}
 

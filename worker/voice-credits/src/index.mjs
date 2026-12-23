@@ -1,10 +1,11 @@
 // Premium voice credits: sells character packs through Stripe and keeps the balance of each code.
-//   Browser:      POST /checkout, GET /order, POST /balance, POST /forgot
+//   Browser:      POST /checkout, GET /order, POST /balance, POST /forgot, GET /ab, POST /event
 //   Stripe:       POST /webhook
 //   Voice server: POST /spend before Azure, then POST /commit or /release (Bearer SERVER_KEY)
 //   Nick:         GET /admin, POST /admin/move (password ADMIN_KEY)
 import { PACKS, lookupKey, STRIPE_VERSION } from './packs.mjs';
 import * as ledger from './ledger.mjs';
+import * as ab from './ab.mjs';
 import { sendPurchase, sendMoved, sendOrders, adminPage, sendReport, sendSaleAlert, sendRefundAlert } from './pages.mjs';
 
 // Morning report to Nick at 7 am Eastern. Cron runs on UTC, so it fires at 11:00 and 12:00 and only the one
@@ -58,6 +59,7 @@ async function checkout(env, body) {
     if (!session.managed_payments?.enabled || session.livemode !== !!ledger.liveFlag(env))
       throw new Error('Checkout mode or Managed Payments mismatch');
     await ledger.countEvent(env, 'checkout').catch(e => console.error('count checkout:', e.message));
+    await ab.checkout(env, session.id, body.ab).catch(e => console.error('A/B checkout:', e.message));
     return json({ url: session.url, session: session.id });
   } catch (e) {
     console.error(e.message);
@@ -175,7 +177,7 @@ async function admin(request, env, path) {
   if (path === '/admin/report' && request.method === 'POST') {
     if (!(request.headers.get('content-type') || '').startsWith('application/json')) return fail('json_only', 415);
     if (!env.REPORT_TO || !env.MAIL) return fail('not_configured', 503);
-    await sendReport(env, await ledger.report(env));
+    await sendReport(env, { ...await ledger.report(env), tests: await ab.results(env) });
     return json({ ok: true, sent_to: env.REPORT_TO.replace(/^(.).*@/, '$1***@') });
   }
   if (path !== '/admin/move' || request.method !== 'POST') return fail('not_found', 404);
@@ -205,6 +207,7 @@ async function rating(env, body, ip, request) {
 async function browser(request, env, ctx, url, cors) {
   const ip = request.headers.get('CF-Connecting-IP') || 'none';
   if (url.pathname === '/order' && request.method === 'GET') return order(env, url);
+  if (url.pathname === '/ab' && request.method === 'GET') return json(await ab.winners(env));
   if (request.method !== 'POST') return fail('post_only', 405);
   if (!cors['access-control-allow-origin']) return fail('wrong_site', 403);
   if (env.RL_BROWSE && !(await env.RL_BROWSE.limit({ key: ip })).success) return fail('slow_down', 429);
@@ -214,6 +217,7 @@ async function browser(request, env, ctx, url, cors) {
   if (url.pathname === '/forgot') return forgot(env, body, ip, ctx);
   if (url.pathname === '/rating') return rating(env, body, ip, request);
   if (url.pathname === '/event') {
+    if (body.test) return await ab.count(env, body) ? json({ ok: true }) : fail('bad_event', 400);
     if (!['view', 'visitor'].includes(body.event)) return fail('bad_event', 400);
     await ledger.countEvent(env, body.event);
     return json({ ok: true });
@@ -224,7 +228,7 @@ async function browser(request, env, ctx, url, cors) {
 
 async function route(request, env, ctx, url, cors) {
   const path = url.pathname;
-  if (['/checkout', '/order', '/balance', '/forgot', '/rating', '/event'].includes(path)) return browser(request, env, ctx, url, cors);
+  if (['/checkout', '/order', '/balance', '/forgot', '/rating', '/event', '/ab'].includes(path)) return browser(request, env, ctx, url, cors);
   if (path === '/webhook' && request.method === 'POST') return webhook(request, env);
   if (path === '/admin' || path === '/admin/move' || path === '/admin/report') return admin(request, env, path);
   if (['/spend', '/commit', '/release'].includes(path) && request.method === 'POST') {
@@ -240,7 +244,10 @@ export default {
     if (event.cron === DAILY_REPORT_CRON) {
       const at = Math.floor(event.scheduledTime / 1000);
       if (ledger.eastern(at).hour !== REPORT_HOUR) return;
-      if (env.REPORT_TO && env.MAIL) await sendReport(env, await ledger.report(env, at));
+      // Winners switch even if the email cannot be sent, and a problem here must not cost Nick the email.
+      let tests = [];
+      try { await ab.decide(env, at); tests = await ab.results(env, at); } catch (e) { console.error('A/B tests:', e.message); }
+      if (env.REPORT_TO && env.MAIL) await sendReport(env, { ...await ledger.report(env, at), tests });
       else console.warn('Morning report skipped: REPORT_TO or MAIL is not set');
       return;
     }

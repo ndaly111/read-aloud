@@ -85,3 +85,26 @@ CREATE TABLE IF NOT EXISTS page_events (
   count INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (hour, event)
 );
+
+-- A/B tests (12/22, src/ab.mjs): totals per version, no identifiers. ab_orders ties a Stripe checkout to the
+-- versions its buyer saw.
+CREATE TABLE IF NOT EXISTS ab_state (
+  test TEXT PRIMARY KEY,
+  started_at INTEGER NOT NULL,
+  ended_at INTEGER,       -- reached its planned size without a winner; still running
+  winner TEXT,
+  decided_at INTEGER
+);
+CREATE TABLE IF NOT EXISTS ab_counts (
+  test TEXT NOT NULL,
+  variant TEXT NOT NULL,
+  event TEXT NOT NULL,
+  count INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (test, variant, event)
+);
+CREATE TABLE IF NOT EXISTS ab_orders (
+  session_id TEXT NOT NULL,
+  test TEXT NOT NULL,
+  variant TEXT NOT NULL,
+  PRIMARY KEY (session_id, test)
+);

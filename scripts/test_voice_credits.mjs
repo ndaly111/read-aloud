@@ -7,6 +7,7 @@ import { createHmac } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import worker from '../worker/voice-credits/src/index.mjs';
 import { PACKS } from '../worker/voice-credits/src/packs.mjs';
+import { pick } from '../worker/voice-credits/src/ab.mjs';
 
 const read = path => fs.readFileSync(new URL('../' + path, import.meta.url), 'utf8');
 const ORIGIN = 'https://read-aloud.com';
@@ -510,6 +511,71 @@ test('browser calls are limited to the site', async () => {
   const evil = await s.call('/balance', { method: 'OPTIONS', headers: { Origin: 'https://evil.example' } });
   assert.equal(evil.headers.get('access-control-allow-origin'), null);
   assert.equal((await s.call('/nothing', { method: 'GET' })).status, 404);
+});
+
+const arm = (variant, visitors, goals, cents = 0, orders = cents ? 1 : 0) =>
+  ({ variant, visitors, goals, orders, cents, squares: orders ? cents * cents / orders : 0 });
+const buyTest = (days, a, b, more = {}) => ({ test: 'buy', planned: 3000, days, winner: null, ended_at: null, arms: [a, b], ...more });
+
+test('A/B winner rule', () => {
+  const clear = [arm('A', 3000, 24), arm('B', 3000, 48)];
+  assert.equal(pick(buyTest(27, ...clear)), 'B', 'clear at the planned size');
+  assert.equal(pick(buyTest(6, ...clear)), null, 'never in the first week');
+  assert.equal(pick(buyTest(20, arm('A', 2000, 16), arm('B', 2000, 32))), null, 'a normal lead is not enough early');
+  assert.equal(pick(buyTest(20, arm('A', 2000, 16), arm('B', 2000, 50))), 'B', 'an overwhelming lead is');
+  const close = [arm('A', 3000, 24), arm('B', 3000, 40)];
+  assert.equal(pick(buyTest(27, ...close)), 'B');
+  assert.equal(pick(buyTest(28, ...close, { ended_at: 1 })), null, 'after the planned size it takes a bigger lead');
+  assert.equal(pick(buyTest(27, arm('A', 3000, 1), arm('B', 3000, 12))), null, 'too few checkouts');
+  assert.equal(pick(buyTest(27, arm('A', 3000, 24, 10000, 10), arm('B', 3000, 48, 2000, 2))), null, 'behind on sales dollars');
+  assert.equal(pick(buyTest(27, arm('A', 3000, 24, 250), arm('B', 3000, 48))), 'B', 'one small sale does not block it');
+  const three = (a, b, c) => pick({ test: 'home', planned: 4000, days: 7, winner: null, ended_at: null, arms: [a, b, c] });
+  assert.equal(three(arm('A', 4000, 200), arm('B', 4000, 300), arm('C', 4000, 210)), 'B');
+  assert.equal(three(arm('A', 4000, 200), arm('B', 4000, 300), arm('C', 4000, 290)), null, 'must beat every version');
+});
+
+test('A/B tests: counts, purchases per version, automatic winner and the email', async t => {
+  const s = setup({ REPORT_TO: 'nick@example.com' });
+  const event = body => s.call('/event', { body });
+  assert.deepEqual((await s.call('/ab', { method: 'GET' })).data, { home: null, buy: null });
+  assert.equal((await event({ test: 'home', variant: 'C', event: 'visitor' })).status, 200);
+  assert.equal((await event({ test: 'home', variant: 'C', event: 'goal' })).status, 200);
+  assert.equal((await event({ test: 'buy', variant: 'B', event: 'visitor' })).status, 200);
+  for (const bad of [{ test: 'buy', variant: 'C', event: 'visitor' }, { test: 'x', variant: 'A', event: 'visitor' },
+    { test: 'toString', variant: 'A', event: 'visitor' }, { test: 'buy', variant: 'B', event: 'goal' }])
+    assert.equal((await event(bad)).status, 400);
+
+  stubFetch(t, url => url.includes('/prices') ? { data: [{ id: 'price_1', unit_amount: 1000, currency: 'usd', type: 'one_time',
+    tax_behavior: 'exclusive', product: 'premium_voice_credits_385k' }] }
+    : { id: 'cs_test_a', url: 'https://pay.test', livemode: false, managed_payments: { enabled: true } });
+  for (const first of [true, false])
+    assert.equal((await s.call('/checkout', { body: { pack: '385k', ab: { home: 'C', buy: 'B', first } } })).status, 200);
+  assert.equal((await s.call('/checkout', { body: { pack: '385k', ab: 'junk' } })).status, 200);
+  await s.webhook(s.bought('a', { pack: '385k' }));
+
+  const seven = Date.UTC(2027, 0, 20, 12);
+  s.db.prepare('UPDATE ab_state SET started_at = ?').run(seven / 1000 - 30 * DAY);
+  const morning = async at => { s.mail.length = 0; await worker.scheduled({ cron: '0 11,12 * * *', scheduledTime: at }, s.env); return s.mail[0].text; };
+  let text = await morning(seven);
+  assert.ok(text.includes('B, 7 hours for $10 and the promises: 1 visitors, 1 opened checkout (100%)') && text.includes('1 bought, $10.00'), text);
+  assert.ok(text.includes('C, one line: 1 visitors, 1 visited the buying page (100%), 1 bought, $10.00'), text);
+  assert.ok(text.includes('Day 30: still running'), text);
+
+  const put = s.db.prepare('INSERT OR REPLACE INTO ab_counts VALUES (?, ?, ?, ?)');
+  put.run('buy', 'A', 'visitor', 3000); put.run('buy', 'A', 'goal', 30);
+  put.run('buy', 'B', 'visitor', 3000); put.run('buy', 'B', 'goal', 33);
+  text = await morning(seven + DAY * 1000);
+  assert.ok(text.includes('no clear winner, so all versions keep running'), text);
+  assert.equal((await s.call('/ab', { method: 'GET' })).data.buy, null);
+  put.run('buy', 'B', 'goal', 70);
+  text = await morning(seven + 2 * DAY * 1000);
+  assert.ok(text.includes('WINNER: B, 7 hours for $10 and the promises. Everyone has seen it since January 22, 2027'), text);
+  assert.deepEqual((await s.call('/ab', { method: 'GET' })).data, { home: null, buy: 'B' });
+  await event({ test: 'buy', variant: 'A', event: 'visitor' });
+  assert.equal(s.db.prepare("SELECT count FROM ab_counts WHERE test = 'buy' AND variant = 'A' AND event = 'visitor'").get().count, 3000, 'counting stops');
+
+  s.db.exec('DROP TABLE ab_counts');
+  assert.ok((await morning(seven + 3 * DAY * 1000)).includes('PURCHASES'), 'a test problem never costs Nick the email');
 });
 
 test('the buying page lists exactly the packs that are sold', () => {
