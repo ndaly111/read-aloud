@@ -99,6 +99,26 @@ def status() -> dict:
     }
 
 
+def _lean_sessions() -> None:
+    """Stop onnxruntime hoarding memory. By default it keeps the working memory
+    of the longest sentence it has ever rendered, per voice, for good: 243 MB grew to
+    1.9 GB in nine sentences, and the live server to 6.4 GB (2026-12-23). Piper
+    has no setting for it, so its session options are replaced as it loads."""
+    import onnxruntime as ort
+    if getattr(ort.SessionOptions, "_lean", False):
+        return
+    plain = ort.SessionOptions
+
+    def lean():
+        options = plain()
+        options.enable_cpu_mem_arena = False
+        options.enable_mem_pattern = False
+        return options
+
+    lean._lean = True
+    ort.SessionOptions = lean
+
+
 def _voice(name: str):
     v = _voices.get(name)
     if v is not None:
@@ -107,6 +127,7 @@ def _voice(name: str):
         v = _voices.get(name)
         if v is None:
             from piper import PiperVoice
+            _lean_sessions()
             # include_alignments patches the model in memory (needs the `onnx`
             # package); if that isn't possible Piper still loads, minus timings.
             try:
