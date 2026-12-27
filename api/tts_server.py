@@ -26,9 +26,11 @@ import os
 import re
 import sqlite3
 import time
-from collections import OrderedDict
+import unicodedata
+from collections import Counter, OrderedDict
 from contextlib import asynccontextmanager, suppress
 from datetime import datetime, timezone
+from functools import lru_cache
 from threading import Lock
 from typing import Optional
 
@@ -439,6 +441,90 @@ def _map_word_offsets(text: str, boundaries: list) -> list:
     return words
 
 
+# ----------------------------------------------------------------------
+# Text a voice cannot read
+#
+# A voice passes over text written in a script it does not read, and says
+# nothing about it: an English voice given English then Arabic returns audio
+# and word events for the English only. Text with nothing it can read returns
+# no audio at all. (12/27/2026: a reader in Dubai heard 40% of a text and
+# wrote "I did not get any audio"; all-foreign text showed "voice temporarily
+# unavailable".) Both were probed on every language the site offers.
+# ----------------------------------------------------------------------
+SKIPPED_MIN_LETTERS = 40  # about one sentence; shorter runs are names and quotes
+
+
+class NoAudio(RuntimeError):
+    """Edge finished the request and sent no audio."""
+
+
+def _no_audio(error: Exception) -> bool:
+    return isinstance(error, (NoAudio, edge_tts.exceptions.NoAudioReceived))
+
+
+@lru_cache(maxsize=8192)
+def _script_of(char: str) -> Optional[str]:
+    """Script of a letter ("LATIN", "ARABIC", "CJK", ...); None for anything else."""
+    if not unicodedata.category(char).startswith("L"):
+        return None
+    return unicodedata.name(char, "").split(" ")[0] or None
+
+
+def _script_letters(text: str) -> Counter:
+    counts: Counter = Counter()
+    # NFKC folds full-width and styled letters onto the plain ones.
+    for char in unicodedata.normalize("NFKC", text):
+        script = _script_of(char)
+        if script:
+            counts[script] += 1
+    return counts
+
+
+def _skipped_text(text: str, boundaries: list) -> tuple:
+    """(letters, scripts) of the text that the voice passed over in silence.
+
+    Word events echo the words that were spoken. A script that fills a
+    sentence of the text and appears in almost no word event was skipped.
+    No word events at all proves nothing either way.
+    """
+    if not boundaries:
+        return 0, []
+    spoken = _script_letters(" ".join(b[2] or "" for b in boundaries))
+    skipped = {script: n for script, n in _script_letters(text).items()
+               if n >= SKIPPED_MIN_LETTERS and spoken[script] < n * 0.2}
+    return sum(skipped.values()), sorted(skipped)
+
+
+# Scripts each language's voices may read. Only used to explain an empty
+# answer from Edge, so it errs towards "may read": a wrong entry here keeps
+# the ordinary failure path, it never hides a real Edge fault. A language
+# missing from the table is never judged.
+_ANY_VOICE = {"LATIN", "GREEK"}
+VOICE_SCRIPTS = {
+    **{lang: _ANY_VOICE for lang in ("en", "es", "pt", "fr", "de", "it", "vi")},
+    "hi": _ANY_VOICE | {"DEVANAGARI"},
+    "mr": _ANY_VOICE | {"DEVANAGARI"},
+    "zh": _ANY_VOICE | {"CJK"},
+    "ja": _ANY_VOICE | {"CJK", "HIRAGANA", "KATAKANA", "KATAKANA-HIRAGANA"},
+    "ko": _ANY_VOICE | {"HANGUL", "CJK"},
+}
+
+
+def _nothing_readable(text: str, voice: str) -> bool:
+    """True when the text holds nothing this voice is known to say: no letter
+    in a script it reads, no digit and no symbol (voices read "$", "+", emoji)."""
+    scripts = VOICE_SCRIPTS.get(voice.split("-")[0])
+    if scripts is None:
+        return False
+    for char in unicodedata.normalize("NFKC", text):
+        kind = unicodedata.category(char)[0]
+        if kind in "NS":
+            return False
+        if kind == "L" and (_script_of(char) or "LATIN") in scripts:
+            return False
+    return True
+
+
 def _timed_payload(result: dict, spoken_text: str) -> dict:
     """Serialize all text positions in JavaScript's UTF-16 units.
 
@@ -455,6 +541,9 @@ def _timed_payload(result: dict, spoken_text: str) -> dict:
         "duration_ms": result["duration_ms"],
         "engine": result["engine"],
         "spoken_chars": positions[-1],
+        # Letters the voice passed over in silence (another language). The
+        # audio is still complete for everything the voice can read.
+        "skipped_letters": result.get("skipped_letters", 0),
         "text_units": "utf16",
         "audio": base64.b64encode(result["audio"]).decode("ascii"),
     }
@@ -632,6 +721,14 @@ async def text_to_speech_timed(request: Request, body: TimedTTSRequest):
             result = await _edge_timed(body.text, body.voice)
             _note_edge_success()
         except Exception as e:
+            if _no_audio(e) and _nothing_readable(body.text, body.voice):
+                # Edge is healthy and every host would answer the same: tell
+                # the page, instead of a 500 that sends it round the hosts.
+                print(f"[tts] nothing readable for {body.voice}: "
+                      f"{dict(_script_letters(body.text))}")
+                return JSONResponse(status_code=422, content={
+                    "code": "unreadable_text",
+                    "detail": "The selected voice cannot read this text."})
             edge_err = e
             _note_edge_failure()
             print(f"[tts] Edge failed ({type(e).__name__}: {e}); "
@@ -663,6 +760,9 @@ async def text_to_speech_timed(request: Request, body: TimedTTSRequest):
             raise HTTPException(status_code=500, detail=f"TTS generation failed: {edge_err}")
         raise HTTPException(status_code=503, detail="No voice engine available for this voice")
 
+    if result.get("skipped_letters"):
+        print(f"[tts] {body.voice} skipped {result['skipped_letters']} letters "
+              f"({', '.join(result.get('skipped_scripts', []))})")
     payload = json.dumps(_timed_payload(result, spoken_text)).encode("utf-8")
 
     # Only Edge output goes in the cache; a cached backup rendition would keep
@@ -758,12 +858,15 @@ async def _edge_timed(text: str, voice: str) -> dict:
     await asyncio.wait_for(_synthesize(), timeout=SYNTH_TIMEOUT_S)
     audio_bytes = audio_stream.getvalue()
     if not audio_bytes:
-        raise RuntimeError("TTS produced no audio")
+        raise NoAudio("TTS produced no audio")
+    skipped_letters, skipped_scripts = _skipped_text(text, boundaries)
     return {
         "audio": audio_bytes,
         "words": _map_word_offsets(text, boundaries),
         "duration_ms": (boundaries[-1][0] + boundaries[-1][1]) // TICKS_PER_MS if boundaries else None,
         "engine": "edge",
+        "skipped_letters": skipped_letters,
+        "skipped_scripts": skipped_scripts,
     }
 
 
