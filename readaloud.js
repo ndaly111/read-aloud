@@ -15,7 +15,7 @@ const TTS_ENDPOINTS = [
 let activeTtsUrl = TTS_ENDPOINTS[0];
 const PAID_PREFIX = 'premium:';   // what the voice server calls a paid voice
 const isPaidVoiceId = (voiceId) => typeof voiceId === 'string' && voiceId.startsWith(PAID_PREFIX);
-const READER_BUILD = '20261029a';
+const READER_BUILD = '20261227a';
 let ttsRequestSequence = 0;
 
 // Do not let one hung connection turn failover into a multi-minute wait. The
@@ -53,6 +53,21 @@ function ttsHttpError(status, detail) {
   error.status = status;
   return error;
 }
+
+// A voice passes over text in a language it cannot read, in silence (12/27: an
+// English voice was given a second language and the reader heard 40% of the
+// text). The server reports how much was skipped, and answers 422 with this
+// code when a whole segment has nothing the voice can say. That answer is
+// final: every host gives it, and nothing is wrong with the host.
+function unreadableTextError(detail) {
+  const error = ttsHttpError(422, typeof detail === 'string' && detail ? detail : 'The selected voice cannot read this text.');
+  error.code = 'unreadable_text';
+  return error;
+}
+const HAS_LETTERS = /\p{L}/u;
+const SKIPPED_TEXT_NOTICE = "Part of your text is in a language this voice can't read, so that part was skipped. If the Language menu has that language, choose it to hear that part.";
+const UNREADABLE_TEXT_NOTICE = "This voice can't read the language your text is written in. If the Language menu has that language, choose it and press Start.";
+const NOTHING_TO_READ_NOTICE = 'There are no words in this text for the voice to read.';
 
 function ttsFailureCode(error) {
   if (error.name === 'AbortError') return 'timeout';
@@ -128,6 +143,7 @@ function decodeTimedResponse(seg, data, details, allowBackup = false, paid = fal
   });
   // Do not leave a reusable blob behind if any validation failed.
   return { blob: new Blob([bytes], { type: 'audio/mpeg' }), engine: data.engine || 'edge', words,
+    skippedLetters: Number.isInteger(data.skipped_letters) && data.skipped_letters > 0 ? data.skipped_letters : 0,
     spokenUnits: utf16 ? spoken : positions[spoken] };
 }
 
@@ -1180,6 +1196,7 @@ async function fetchFreeSegment(seg, voiceId, label) {
         all404 = false;
         if (!r.ok) {
           const err = await r.json().catch(() => ({}));
+          if (r.status === 422 && err && err.code === 'unreadable_text') throw unreadableTextError(err.detail);
           throw ttsHttpError(r.status, err.detail);
         }
         const d = await r.json();
@@ -1203,6 +1220,12 @@ async function fetchFreeSegment(seg, voiceId, label) {
         lastErr = e;
         details.request_ms = Date.now() - started;
         e.ttsDiagnostic = details;
+        if (e.code === 'unreadable_text') {
+          // Final, and no fault of this host: no failover, no backup voice.
+          seg.unreadable = true;
+          recordTtsRequest('fetch_error', e, diagnosticHeaders['X-Reading-ID'], details);
+          throw e;
+        }
         if (engine === 'edge') noteTtsFailure(url);
         console.warn(`Timed segment ${label} via ${url} (${engine}) attempt ${attempt} failed:`, e.message);
         recordTtsRequest('fetch_error', e, diagnosticHeaders['X-Reading-ID'], details);
@@ -1231,12 +1254,35 @@ async function fetchFreeSegment(seg, voiceId, label) {
 // request only updates its own segment, never a newer document's session.
 function ensureTimedSegment(seg, voiceId, label) {
   if (seg.blob) return Promise.resolve(seg);
+  if (seg.unreadable) {
+    // Already answered: the voice has nothing to say here. Do not ask again.
+    const known = Promise.reject(unreadableTextError());
+    known.catch(() => {});
+    return known;
+  }
   if (seg.fetching) return seg.fetching;
   const request = fetchTimedSegment(seg, voiceId, label);
   seg.fetching = request;
   const clear = () => { if (seg.fetching === request) seg.fetching = null; };
   request.then(clear, clear); // handle background failures without swallowing them
   return request;
+}
+
+// For the player and the exports: a segment the voice cannot read is left
+// out (seg.unreadable), it does not fail the whole reading.
+async function ensureReadableSegment(seg, voiceId, label) {
+  try {
+    await ensureTimedSegment(seg, voiceId, label);
+  } catch (e) {
+    if (e.code !== 'unreadable_text') throw e;
+  }
+}
+
+// Tell the reader once per reading that some text was passed over.
+function noteSkippedText(session) {
+  if (session.skipNoted) return;
+  session.skipNoted = true;
+  showError(SKIPPED_TEXT_NOTICE);
 }
 
 // Split `seg` so it covers only its first `n` chars; the rest becomes a new,
@@ -1381,7 +1427,8 @@ async function useTimedNeuralSpeech(voiceId) {
         if (idx === -1) timed.seekChar = null; else timed.i = idx;
       }
       if (timed.i >= segments.length) {
-        if (!loopOn) break;
+        // Looping a text with nothing readable would spin without a pause.
+        if (!loopOn || !session.played) break;
         // Loop: every segment is already cached, so replaying is instant.
         clearPosition(timed.posKey);
         await loopGapWait(ownsSession);
@@ -1400,7 +1447,7 @@ async function useTimedNeuralSpeech(voiceId) {
       if (!ownsSession()) return;
 
       const seg = segments[timed.i];
-      if (!seg.blob) {
+      if (!seg.blob && !seg.unreadable) {
         // Mid-reading gap: keep the media element playing (silent loop) while
         // we wait, so a screen-off Android tab stays an active media session
         // instead of going idle and getting throttled/frozen ("pauses every
@@ -1408,8 +1455,19 @@ async function useTimedNeuralSpeech(voiceId) {
         if (timed.i > 0) startSilentKeepAlive();
         setStatus(`Loading part ${timed.i + 1} of ${segments.length}...`);
         seg.checkReplay = firstSection && paidCode && globalThis.paidVoices.noTimeLeft();
-        await ensureTimedSegment(seg, voiceId, `${timed.i + 1}/${segments.length}`);
+        await ensureReadableSegment(seg, voiceId, `${timed.i + 1}/${segments.length}`);
         if (!ownsSession()) return;
+      }
+
+      if (seg.unreadable) {
+        // Nothing here this voice can say (another language, or only symbols):
+        // move on to the next part instead of stopping the reading.
+        if (timed.seekChar != null && segIndexForChar(timed.seekChar) !== timed.i) continue;
+        timed.seekChar = null;
+        if (HAS_LETTERS.test(seg.text)) noteSkippedText(session);
+        progChar = seg.end;
+        timed.i++;
+        continue;
       }
 
       firstSection = false;
@@ -1426,7 +1484,7 @@ async function useTimedNeuralSpeech(voiceId) {
       // not have paid for minutes nobody heard.
       for (const k of isPaidVoiceId(voiceId) ? [1] : [1, 2, 3, 4]) {
         const nxt = segments[timed.i + k];
-        if (nxt && !nxt.blob && !nxt.fetching) {
+        if (nxt && !nxt.blob && !nxt.fetching && !nxt.unreadable) {
           ensureTimedSegment(nxt, voiceId, `${timed.i + k + 1}/${segments.length}`);
         }
       }
@@ -1444,6 +1502,8 @@ async function useTimedNeuralSpeech(voiceId) {
         : seg.engine && seg.engine !== 'edge' ? ' · backup voice' : '';
       setStatus((segments.length > 1 ? `Playing (${timed.i + 1}/${segments.length})...` : 'Playing...') + via);
       if (seg.engine === 'premium') globalThis.paidVoices?.noteHeard(voiceId.slice(PAID_PREFIX.length), 'reading');
+      if (seg.skippedLetters) noteSkippedText(session);
+      session.played = true;
       await playTimedSegment(seg, startAt);
       if (!ownsSession()) return;
       if (timed.seekChar != null) continue; // a click interrupted playback — re-route
@@ -1457,6 +1517,11 @@ async function useTimedNeuralSpeech(voiceId) {
       timed = null;
       finish();
       updateExportControls();
+      if (segments.every(s => s.unreadable)) {
+        // "Finished" would be wrong: not one word was spoken.
+        setStatus('Nothing was read');
+        showError(segments.some(s => HAS_LETTERS.test(s.text)) ? UNREADABLE_TEXT_NOTICE : NOTHING_TO_READ_NOTICE);
+      }
     }
   } catch (error) {
     // A stopped reading's success OR failure must not touch a newer session.
@@ -2525,11 +2590,15 @@ async function downloadMp3() {
         for (let i = 0; i < segs.length; i++) {
           setExportProgress(job, i + 1, segs.length);
           if (!isSpeaking) setStatus(`Preparing MP3 — part ${i + 1} of ${segs.length}...`);
-          await ensureTimedSegment(segs[i], reading.voiceId, `${i + 1}/${segs.length} (download)`);
+          await ensureReadableSegment(segs[i], reading.voiceId, `${i + 1}/${segs.length} (download)`);
           if (!isCurrent()) return;
         }
-        blobs = segs.map(s => s.blob);
+        // Parts the voice cannot read have no audio; save the rest.
+        const voiced = segs.filter(s => !s.unreadable);
+        if (!voiced.length) throw unreadableTextError();
+        blobs = voiced.map(s => s.blob);
         if (blobs.some(b => !b)) throw new Error('missing audio parts');
+        if (segs.some(s => s.skippedLetters || (s.unreadable && HAS_LETTERS.test(s.text)))) showError(SKIPPED_TEXT_NOTICE);
       }
       preparedDownload = { key, blobs };
     }
@@ -2547,7 +2616,7 @@ async function downloadMp3() {
     if (!isSpeaking) setStatus(naturalOnly ? 'MP3 ready (premium voices are saved at normal speed)' : 'MP3 ready');
   } catch (e) {
     if (isCurrent()) {
-      showError(`Couldn't prepare the MP3 — try again in a moment.`);
+      showError(e.code === 'unreadable_text' ? UNREADABLE_TEXT_NOTICE : `Couldn't prepare the MP3 — try again in a moment.`);
       globalThis.readerDiagnostics?.capture?.('export_error', e, reading.diagnosticId,
         { ...e.ttsDiagnostic, code: ttsFailureCode(e), export_type: 'mp3' });
       if (!isSpeaking) setStatus('Ready');
@@ -2640,12 +2709,14 @@ async function downloadSubtitles() {
       if (seg.blob && seg.words) continue;
       setExportProgress(job, i + 1, segs.length);
       if (!isSpeaking) setStatus(`Preparing subtitles — part ${i + 1} of ${segs.length}...`);
-      await ensureTimedSegment(seg, reading.voiceId, `${i + 1}/${segs.length} (subtitles)`);
+      await ensureReadableSegment(seg, reading.voiceId, `${i + 1}/${segs.length} (subtitles)`);
       if (!isCurrent()) return;
     }
+    if (segs.every(s => s.unreadable)) throw unreadableTextError();
     let offset = 0;
     const cues = [];
     for (const seg of segs) {
+      if (seg.unreadable) continue; // no audio for this part, so no cues either
       let dur = await blobDuration(seg.blob);
       if (!isCurrent()) return;
       if (!isFinite(dur) || dur <= 0) dur = (seg.words && seg.words.length ? seg.words[seg.words.length - 1][0] : 0) + 3;
@@ -2674,7 +2745,7 @@ async function downloadSubtitles() {
       console.error('Subtitle export error:', e);
       globalThis.readerDiagnostics?.capture?.('export_error', e, reading.diagnosticId,
         { ...e.ttsDiagnostic, code: ttsFailureCode(e), export_type: 'subtitles' });
-      showError(`Couldn't prepare the subtitles — try again in a moment.`);
+      showError(e.code === 'unreadable_text' ? UNREADABLE_TEXT_NOTICE : `Couldn't prepare the subtitles — try again in a moment.`);
       if (!isSpeaking) setStatus('Ready');
     }
   } finally {

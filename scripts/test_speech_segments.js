@@ -50,6 +50,7 @@ Object.assign(ctx, {
   setStatus(){}, updateControls(){}, setupMediaSession(){}, setMediaPlaybackState(){},
   resetPlaybackClock(){}, updateExportControls(){}, loadPosition(){return 0;},
   startProgressLoop(){}, ensureTimedSegment(){return new Promise(() => {});},
+  ensureReadableSegment(){return new Promise(() => {});},
 });
 const playerStart = source.indexOf('async function useTimedNeuralSpeech(');
 const playerEnd = source.indexOf('// Play one fetched segment', playerStart);
