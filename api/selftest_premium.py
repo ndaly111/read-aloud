@@ -258,6 +258,31 @@ def run_checks(client):
     tok = tts_server.ADMIN_TOKEN = "admin-tok"
     check("admin view shows usage", client.get("/admin/premium", headers={"x-admin-token": tok}).json()["usage"][0]["azure_chars"] > 0)
     check("admin needs the token", client.get("/admin/premium").status_code == 401)
+    print("Weekly voice usage")
+    import sqlite3
+    import hmac
+    from datetime import datetime, timezone, timedelta
+    from unittest.mock import patch
+    path = "/admin/premium/voice-usage"
+    key = hmac.digest(pe.CREDITS_KEY.encode(), b"read-aloud/weekly-voice-usage/v1", "sha256").hex()
+    headers = {"Authorization": "Bearer " + key}
+    check("weekly totals require a scoped header", client.get(path + "?token=" + key).status_code == 401
+          and client.get(path, headers={"Authorization": "Bearer " + pe.CREDITS_KEY}).status_code == 401)
+    with tempfile.TemporaryDirectory() as tmp, patch.object(tts_server, "USAGE_DB_PATH", str(Path(tmp) / "test.db")):
+        db = sqlite3.connect(tts_server.USAGE_DB_PATH)
+        db.execute("CREATE TABLE tts_requests(ts TEXT, voice TEXT, char_count INTEGER, cache_hit INTEGER)")
+        voice = "premium:en-GB-SoniaNeural"
+        for days, name, chars, hit in [(1, voice, 20, 0), (6.99, voice, 5, 0), (7.01, voice, 40, 0),
+                                       (1, voice, 90, 1), (1, "en-GB-SoniaNeural", 10, 0), (-1, voice, 50, 0)]:
+            ts = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat(timespec="seconds")
+            db.execute("INSERT INTO tts_requests VALUES (?,?,?,?)", (ts, name, chars, hit))
+        db.commit()
+        db.close()
+        usage = client.get(path, headers=headers)
+        check("weekly generated characters only", usage.json()["chars"] == {"en-GB-SoniaNeural": 25}
+              and usage.json()["to"] - usage.json()["from"] == 7 * 86400 and "no-store" in usage.headers["cache-control"])
+    with patch.object(tts_server, "USAGE_DB_PATH", None):
+        check("missing usage is unavailable", client.get(path, headers=headers).status_code == 503)
     client.post("/admin/premium/resume", headers={"x-admin-token": tok})
     check("resume clears the pause", pe.tripped() is None)
 

@@ -3,7 +3,7 @@ main = "src/index.mjs"
 compatibility_date = "2026-12-01"
 account_id = "d36f6a50c928a16dc27e0e789a94617f"
 
-# Premium voice credits. NOT DEPLOYED YET. Plan: docs/plans/premium-voices-2026-12.md
+# Premium voice credits. Plan: docs/plans/premium-voices-2026-12.md
 # Tests: node scripts/test_voice_credits.mjs
 # Local run in Stripe test mode: node worker/voice-credits/dev.mjs
 # Secrets (`wrangler secret put`): STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET, TURNSTILE_SECRET (same
@@ -40,7 +40,7 @@ name = "RL_FORGOT"
 namespace_id = "1102"
 simple = { limit = 3, period = 60 }
 
-# The donation-goal Worker's database; this Worker only touches its voice_* tables.
+# The private dashboard also reads donations and rotation_events from this shared database.
 [[d1_databases]]
 binding = "DB"
 database_name = "read-aloud-donations"

@@ -1,6 +1,8 @@
 // Wording of the two emails and the private summary page.
 import { CHARS_PER_HOUR } from './packs.mjs';
 import { liveFlag, now } from './ledger.mjs';
+import { voiceRows, ROUND_DAYS } from './dashboard.mjs';
+import { styles, sortVoices } from './admin-ui.mjs';
 
 const num = n => n.toLocaleString('en-US');
 function money(amount, currency = 'usd') {
@@ -15,8 +17,9 @@ const left = o => (o.refunded_at || o.expires_at <= now() ? 0 : o.remaining);
 const shop = env => env.SITE_ORIGIN + '/premium-voices.html';
 const sign = 'Questions? Just reply to this email.\n\nRead-Aloud.com';
 
-const send = (env, to, subject, text) => env.MAIL.send({
-  to, from: { email: env.FROM_ADDRESS, name: 'Read-Aloud' }, replyTo: env.REPLY_TO, subject, text });
+const send = (env, to, subject, text, html) => env.MAIL.send({
+  to, from: { email: env.FROM_ADDRESS, name: 'Read-Aloud' }, replyTo: env.REPLY_TO, subject, text,
+  ...(html && { html }) });
 
 export const sendPurchase = (env, o) => send(env, o.email, 'Your Read-Aloud premium voice code', `Thank you! Your premium voice credits are ready.
 
@@ -116,11 +119,8 @@ function testLines(t) {
 
 // Nick's morning email (12/20): usage by day, week and month, purchases, characters used vs outstanding, cost of what is owed, ratings.
 export function sendReport(env, d) {
-  const pct = (up, down) => up + down ? Math.round(100 * up / (up + down)) + '% liked' : 'no votes';
   const totalVotes = d.ratings.reduce((n, r) => n + r.up + r.down, 0);
   const newVotes = d.ratings.reduce((n, r) => n + r.day, 0);
-  const lines = d.ratings.map(r => `- ${voiceName(r.voice)} (${voiceLanguage(r.voice)}): ${r.up} like, ${r.down} dislike, ` +
-    `${pct(r.up, r.down)}${r.day ? `, ${r.day} new today` : ''}`);
   const day = new Date().toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'America/New_York' });
   const eastern = (s, options) => new Date(s * 1000).toLocaleDateString('en-US', { timeZone: 'America/New_York', ...options });
   const short = s => eastern(s, { month: 'short', day: 'numeric' });
@@ -154,37 +154,141 @@ Since 12/20: ${funnelLine(d.funnel_all)}
 
 ${(d.tests || []).length ? `PAGE TESTS\n${d.tests.map(testLines).join('\n\n')}\n\n` : ''}RATINGS
 New in the last 24 hours: ${newVotes}. All time: ${totalVotes}.
-${lines.length ? lines.join('\n') : 'No ratings yet.'}
-
-Full details: ${env.WORKER_ORIGIN || ''}/admin`;
-  return send(env, env.REPORT_TO, `Read-Aloud premium report: ${d.orders_day} sold, ${newVotes} new ratings`, text);
+${usageNote(d.weekly)}`;
+  const url = (env.WORKER_ORIGIN || '') + '/admin';
+  const rows = voiceRows(d.ratings, d.weekly);
+  const plain = [headings, ...rows.map(r => [voiceName(r.voice) + ' · ' + voiceLanguage(r.voice),
+    r.up, r.down, share(r.chars, d.weekly?.total)])].map(row => row.join(' | ')).join('\n');
+  const html = `<div style="max-width:640px;font:15px/1.5 Arial,sans-serif;color:#242426">
+    <p>${esc(text).replaceAll('\n', '<br>')}</p>
+    ${voiceTable(rows, d.weekly, true)}
+    <p><a href="${esc(url)}">Open dashboard</a></p></div>`;
+  return send(env, env.REPORT_TO, `Read-Aloud premium report: ${d.orders_day} sold, ${newVotes} new ratings`,
+    text + '\n' + (rows.length ? plain : 'No voice activity yet.') + '\n\nFull details: ' + url, html);
 }
+const esc = v => String(v).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const stamp = t => new Date(t * 1000).toLocaleString('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric',
+  year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: false });
+const pct = (n, d) => d ? (100 * n / d).toFixed(2) + '%' : '—';
+const share = (chars, total) => !total ? '—' : chars && chars / total < 0.0005 ? '<0.1%' : (100 * chars / total).toFixed(1) + '%';
+const headings = ['Voice & language', 'Likes', 'Dislikes', 'Character share'];
+function usageNote(u) {
+  if (!u) return 'All-time ratings. Weekly character usage is unavailable.';
+  return 'All-time ratings. ' + num(u.total) + ' premium characters generated in the past 7 days, excluding cached replays.' +
+    (u.total ? '' : ' No shares to calculate.');
+}
+
+function voiceTable(rows, u, email = false) {
+  if (!rows.length) return '<p>No voice activity yet.</p>';
+  const attr = i => email ? ` style="padding:7px 4px;border-bottom:1px solid #d5cdbf;overflow-wrap:anywhere;text-align:${i ? 'right' : 'left'}"` : '';
+  const header = headings.map((h, i) => email ? `<th${attr(i)}>${esc(h)}</th>` :
+    `<th scope="col"${i === 3 && u?.total ? ' aria-sort="descending"' : ''}><button type="button">${esc(h)}</button></th>`).join('');
+  const body = rows.map(r => {
+    const name = esc(voiceName(r.voice)), lang = esc(voiceLanguage(r.voice));
+    const percent = esc(share(r.chars, u?.total));
+    const bar = !email && u?.total && r.chars ?
+      `<span class="track"><i style="width:${100 * r.chars / u.total}%"></i></span>` : '';
+    const cells = [`${name}<br><small>${lang}</small>`, num(r.up), num(r.down),
+      `${bar}<b>${percent}</b>${!email && u ? '<small>' + num(r.chars) + ' chars</small>' : ''}`];
+    return '<tr>' + cells.map((value, i) => {
+      const sort = [name + ' ' + lang, r.up, r.down, r.chars][i];
+      return `<td${email ? attr(i) : ' data-value="' + sort + '"'}>${value}</td>`;
+    }).join('') + '</tr>';
+  }).join('');
+  return `<table ${email ? 'style="width:100%;border-collapse:collapse;font-size:14px"' : 'id="voice-table"'}>
+    <thead><tr>${header}</tr></thead><tbody>${body}</tbody></table>`;
+}
+
+// On small screens each version becomes a labeled group, without horizontal scrolling.
+function table(headers, rows, style = '') {
+  return `<table class="${style}"><thead><tr>${headers.map(h => `<th scope="col">${esc(h)}</th>`).join('')}</tr></thead>
+    <tbody>${rows.map(row => '<tr>' + row.map((v, i) => `<td data-label="${esc(headers[i])}">${v}</td>`).join('') + '</tr>').join('')}</tbody></table>`;
+}
+const badge = (label, win = false) => `<span class="badge${win ? ' win' : ''}">${esc(label)}</span>`;
+function pageTest(t) {
+  const buy = t.test === 'buy';
+  const status = t.winner ? 'Winner · ' + t.winner : !t.started ? 'Awaiting visitors' :
+    t.ended_at ? 'Extended · No winner yet' : 'Running · Day ' + (t.days + 1);
+  const note = t.winner ? 'Shown to everyone since ' + date(t.decided_at) + '.' :
+    'Target of ' + num(t.planned) + ' visitors per version.';
+  const headers = ['Version', 'Visitors', ...(buy ? ['Played sample', 'Picked pack'] : []),
+    buy ? 'Checkouts' : 'Page visits', 'Goal rate', 'Orders', 'Sales'];
+  return `<article><header><h3>${esc(t.name)}</h3>${badge(status, !!t.winner)}</header>
+    <p>Goal &middot; ${buy ? 'Open checkout' : 'Visit the buying page'}. ${note}</p>
+    ${table(headers, t.arms.map(a => [
+      `<b class="letter">${esc(a.variant)}</b> ${buy && a.variant === 'B' ? '$10 pack highlighted with purchase terms' : esc(a.label)}`, num(a.visitors),
+      ...(buy ? [num(a.plays), num(a.packs)] : []), num(a.goals),
+      `<strong>${pct(a.goals, a.visitors)}</strong>`, num(a.orders), money(a.cents)
+    ]), 'compare')}</article>`;
+}
+function appealTest(a) {
+  if (!a) return '<p>Donation test results are unavailable.</p>';
+  const status = a.day < 1 ? 'Scheduled' : a.day > ROUND_DAYS ? 'Complete' : 'Day ' + a.day + ' of ' + ROUND_DAYS;
+  return `<article><header><h3>Donation appeal</h3>${badge(status)}</header>
+    <p>Gifts per 1,000 views &middot; ${date(a.start)} to ${date(a.end)}</p>
+    ${table(['Version', 'Views', 'Clicks', 'Click rate', 'Gifts', 'Raised', 'Gifts / 1k views'], a.arms.map(r => [
+      `<b class="letter">${esc(r.variant)}</b> ${r.variant === 'A' ? 'Coffee link' : '$50 monthly goal'}`,
+      num(r.views), num(r.clicks), pct(r.clicks, r.views), num(r.count), money(r.cents),
+      `<strong>${r.views ? (1000 * r.count / r.views).toFixed(3) : '—'}</strong>`
+    ]), 'compare')}
+    <p class="foot">Each gift is credited to the version scheduled that hour. This estimates which appeal the donor saw.</p></article>`;
+}
+function donations(h) {
+  if (!h) return '<p>Donation history is unavailable.</p>';
+  if (!h.gifts.length) return '<p>No donations recorded yet.</p>';
+  const month = key => new Date(key + '-01T00:00:00Z').toLocaleString('en-US',
+    { month: 'long', year: 'numeric', timeZone: 'UTC' });
+  return `<p>One-time USD gifts recorded since ${date(h.gifts.at(-1).created_at)}. Months use UTC, like the public goal.
+    Totals exclude refunded gifts and are before fees.</p>
+    ${table(['Month', 'Gifts', 'Refunds', 'Raised'], h.months.map(m => [
+      month(m.key), num(m.count), num(m.refunds), `<strong>${money(m.cents)}</strong>`]), 'months')}
+    <details><summary>Donation history <small>${num(h.gifts.length)} ${h.gifts.length === 1 ? 'payment' : 'payments'}</small></summary>
+    <div class="history">${table(['Date & time (UTC)', 'Amount', 'Status'], h.gifts.map(g => [
+      stamp(g.created_at), money(g.amount_cents), g.refunded ? 'Refunded' : 'Received']))}</div>
+    </details>`;
+}
+
 export function adminPage(env, d) {
-  const esc = v => String(v).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-  const card = (label, value, note = '') => `<div class="card"><span>${label}</span><b>${value}</b><small>${note}</small></div>`;
-  const chars = (label, n) => card(label, num(n), `characters, ${hours(n)}`);
+  const live = liveFlag(env);
+  const card = (label, value, note) => `<div class="metric"><span>${label}</span><b>${value}</b><small>${note}</small></div>`;
+  const period = (name, f) => [name, num(f.views), num(f.visitors), num(f.checkouts), num(f.purchases), pct(f.purchases, f.visitors)];
+  const rows = voiceRows(d.ratings, d.usage);
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="robots" content="noindex"><title>Voice credits</title><style>
-body{margin:0;background:#f3ecdd;color:#1a1c22;font:16px/1.45 Georgia,serif;padding:24px 18px}main{max-width:900px;margin:0 auto}
-h1{font-style:italic;font-weight:400}.test{background:#f4d75e;padding:8px 12px}
-.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px}.card{background:#faf4e6;border:1px solid #b8aa8a;padding:12px}
-.card span,.card small{display:block;color:#6f6857;font-size:13px}.card b{font-size:26px}
-.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;margin-top:22px;background:#faf4e6}td,th{border:1px solid #d6c8a8;padding:7px 9px;text-align:left;font-size:14px}
-</style></head><body><main><h1>Premium voice credits</h1>
-${liveFlag(env) ? '' : '<p class="test">TEST MODE: no real money on this page.</p>'}
+<meta name="robots" content="noindex"><title>Premium voice credits · Read-Aloud</title><style>${styles}</style></head>
+<body><main><header class="mast"><span>Read-Aloud <em>/</em> Private dashboard</span>
+<small>As of ${stamp(d.asOf)} UTC</small></header>
+<h1>Premium voice credits</h1>
+${live ? '' : '<p class="test">TEST MODE: no real money on this page.</p>'}
 ${env.PREMIUM_ENABLED === 'true' ? '' : '<p class="test">Premium voices are switched OFF.</p>'}
-<div class="cards">${card('Sales before tax and fees', money(d.sales_cents), `${d.orders} orders, ${d.refunds} refunded`)}
-${chars('Sold', d.sold)}${chars('Used', d.used)}
-${card('Still owed to readers', num(d.owed), `characters, ${hours(d.owed)}<br>Est. Microsoft cost to serve: <strong>${azureCost(d.owed)}</strong>`)}
-${card('Est. Microsoft bill this month', azureCost(d.month_chars), `${num(d.month_chars)} characters at $${AZURE_USD_PER_MILLION} per million`)}</div>
-<div class="scroll"><table><tr><th>Order</th><th>Date</th><th>Email</th><th>Price</th><th>Bought</th><th>Left</th></tr>
-${d.recent.map(o => `<tr><td>${esc(o.order_no)}</td><td>${date(o.created_at)}</td><td>${esc(o.email)}</td><td>${money(o.subtotal_cents)}</td><td>${num(o.chars)}</td><td>${o.refunded_at ? 'Refunded' : num(left(o))}</td></tr>`).join('')}
-</table></div>
-<h2>Buying page</h2>
-<p>Last 24 hours: ${esc(funnelLine(d.funnel_day))}<br>Since 12/20: ${esc(funnelLine(d.funnel_all))}</p>
-<h2>Voice ratings</h2>
-${(d.ratings || []).length ? `<div class="scroll"><table><tr><th>Voice</th><th>&#128578; Like</th><th>&#128577; Dislike</th><th>Liked</th></tr>
-${d.ratings.map(r => `<tr><td>${esc(r.voice.replace(/Neural$/, '').replace(':DragonHDLatest', ' (Advanced)'))}</td><td>${r.up}</td><td>${r.down}</td><td>${Math.round(100 * r.up / Math.max(1, r.up + r.down))}%</td></tr>`).join('')}
-</table></div>` : '<p>No ratings yet.</p>'}
-</main></body></html>`;
+<nav aria-label="Dashboard"><a href="#purchases">Purchases</a><a href="#tests">Marketing tests</a>
+${live ? '<a href="#donations">Donations</a>' : ''}<a href="#voices">Voice ratings</a></nav>
+<section id="purchases" aria-label="Purchases">
+<div class="metrics">
+${card('Premium sales', money(d.sales_cents), num(d.orders) + ' orders · ' + num(d.refunds) + ' refunded')}
+${card('Characters sold', num(d.sold), hours(d.sold))}
+${card('Characters used', num(d.used), hours(d.used))}
+${card('Still owed to readers', num(d.owed), hours(d.owed) + '<br>Est. cost to serve ' + azureCost(d.owed))}
+${card('Est. Microsoft bill', azureCost(d.month_chars), num(d.month_chars) + ' characters this month at $' + AZURE_USD_PER_MILLION + ' per million')}
+</div>
+<details class="orders" open><summary>Recent purchases <small>Up to 25 orders · Before tax and fees</small></summary>
+${d.recent.length ? table(['Order', 'Date', 'Email', 'Price', 'Bought', 'Left'], d.recent.map(o => [
+  esc(o.order_no), date(o.created_at), esc(o.email), money(o.subtotal_cents), num(o.chars),
+  o.refunded_at ? 'Refunded' : num(left(o))]), 'compare orders-table') : '<p>No purchases yet.</p>'}
+</details></section>
+<section id="tests"><h2>Marketing tests</h2>
+<p>Orders and sales exclude refunds. One purchase can count toward both page tests.</p>
+${d.tests ? d.tests.map(pageTest).join('') : '<p>Page test results are unavailable.</p>'}
+${live ? appealTest(d.appeal) : ''}
+<details><summary>Buying page activity</summary>
+${table(['Period', 'Views', 'Visitors', 'Checkouts', 'Purchases', 'Purchase rate'], [
+  period('Last 24 hours', d.funnel_day), period('Since Dec 20, 2026', d.funnel_all)], 'compare')}</details>
+</section>
+${live ? `<section id="donations"><header><h2>Donations</h2>
+${d.history ? `<b class="total">${money(d.history.total.cents)} <small>from ${num(d.history.total.count)} gifts</small></b>` : ''}</header>
+${donations(d.history)}</section>` : ''}
+<section id="voices"><h2>Voice ratings</h2>
+<p>${usageNote(d.usage)} ${rows.length ? 'Select a column to sort.' : ''}</p>
+${voiceTable(rows, d.usage)}</section>
+<a class="top" href="#">Back to top &uarr;</a>
+</main><script>${sortVoices}</script></body></html>`;
 }

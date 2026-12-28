@@ -6,6 +6,7 @@
 import { PACKS, lookupKey, STRIPE_VERSION } from './packs.mjs';
 import * as ledger from './ledger.mjs';
 import * as ab from './ab.mjs';
+import { dashboard, weeklyUsage } from './dashboard.mjs';
 import { sendPurchase, sendMoved, sendOrders, adminPage, sendReport, sendSaleAlert, sendRefundAlert } from './pages.mjs';
 
 // Morning report to Nick at 7 am Eastern. Cron runs on UTC, so it fires at 11:00 and 12:00 and only the one
@@ -170,14 +171,14 @@ async function admin(request, env, path) {
     return new Response('Password needed', { status: 401, headers: { 'www-authenticate': 'Basic realm="Voice credits"' } });
   }
   if (path === '/admin' && request.method === 'GET') {
-    return new Response(adminPage(env, await ledger.adminTotals(env)),
+    return new Response(adminPage(env, await dashboard(env)),
       { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } });
   }
   // Send the morning report now (testing). JSON-only like /admin/move.
   if (path === '/admin/report' && request.method === 'POST') {
     if (!(request.headers.get('content-type') || '').startsWith('application/json')) return fail('json_only', 415);
     if (!env.REPORT_TO || !env.MAIL) return fail('not_configured', 503);
-    await sendReport(env, { ...await ledger.report(env), tests: await ab.results(env) });
+    await sendReport(env, { ...await ledger.report(env), tests: await ab.results(env), weekly: await weeklyUsage(env) });
     return json({ ok: true, sent_to: env.REPORT_TO.replace(/^(.).*@/, '$1***@') });
   }
   if (path !== '/admin/move' || request.method !== 'POST') return fail('not_found', 404);
@@ -247,7 +248,7 @@ export default {
       // Winners switch even if the email cannot be sent, and a problem here must not cost Nick the email.
       let tests = [];
       try { await ab.decide(env, at); tests = await ab.results(env, at); } catch (e) { console.error('A/B tests:', e.message); }
-      if (env.REPORT_TO && env.MAIL) await sendReport(env, { ...await ledger.report(env, at), tests });
+      if (env.REPORT_TO && env.MAIL) await sendReport(env, { ...await ledger.report(env, at), tests, weekly: await weeklyUsage(env) });
       else console.warn('Morning report skipped: REPORT_TO or MAIL is not set');
       return;
     }

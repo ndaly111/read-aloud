@@ -8,6 +8,8 @@ import { DatabaseSync } from 'node:sqlite';
 import worker from '../worker/voice-credits/src/index.mjs';
 import { PACKS } from '../worker/voice-credits/src/packs.mjs';
 import { pick } from '../worker/voice-credits/src/ab.mjs';
+import { donationHistory, appealResults, ROUND_DAYS, weeklyUsage } from '../worker/voice-credits/src/dashboard.mjs';
+import { ROUND2_LAUNCH_UTC, scheduledVariant } from '../worker/donation-goal/src/schedule.mjs';
 
 const read = path => fs.readFileSync(new URL('../' + path, import.meta.url), 'utf8');
 const ORIGIN = 'https://read-aloud.com';
@@ -413,7 +415,9 @@ test('voice ratings: one changeable vote per voice per visitor, hashed, shown to
   assert.ok(rows.every(r => /^[0-9a-f]{64}$/.test(r.who) && !r.who.includes('192')), 'only a hash is stored');
   assert.equal(rows.find(r => r.voice.startsWith('en-GB')).source, 'sample');
   const page = await s.call('/admin', { method: 'GET', headers: { authorization: 'Basic ' + btoa('nick:admin-key') } });
-  assert.ok(page.text.includes('Voice ratings') && page.text.includes('hi-IN-Aarti') && page.text.includes('Sonia (Advanced)'));
+  assert.ok(page.text.includes('Voice ratings') && page.text.includes('Aarti<br><small>Hindi') &&
+    page.text.includes('Sonia Advanced<br><small>English (UK)'));
+  assert.match(page.text, /Weekly character usage is unavailable/);
 });
 
 test('morning report emails Nick purchases, characters, outstanding cost and ratings', async () => {
@@ -444,10 +448,11 @@ test('morning report emails Nick purchases, characters, outstanding cost and rat
   const m = s.mail[0];
   assert.equal(m.to, 'nick@example.com');
   for (const want of ['1 purchase, $2.50', 'Sold: 55,000', 'Used: 5,000', 'Outstanding: 50,000', 'about $0.80',
-    'Aarti (Hindi): 1 like, 0 dislike, 100% liked', 'Nanami Advanced (Japanese): 0 like, 1 dislike, 0% liked', 'All time: 2.',
+    'Aarti · Hindi | 1 | 0 | —', 'Nanami Advanced · Japanese | 0 | 1 | —', 'All time: 2.',
     'Last 24 hours: 1 visitor (2 page views), 0 opened checkout, 1 bought: 100% of visitors'])
     assert.ok(m.text.includes(want), `report should include "${want}"
 ${m.text}`);
+  assert.match(m.html, /<table.*Character share.*Nanami Advanced/s);
   const toml = fs.readFileSync(new URL('../worker/voice-credits/wrangler.toml', import.meta.url), 'utf8');
   assert.ok(toml.includes('"0 11,12 * * *"'), 'the report cron is scheduled');
   const auth = { authorization: 'Basic ' + btoa('nick:admin-key') };
@@ -571,11 +576,86 @@ test('A/B tests: counts, purchases per version, automatic winner and the email',
   text = await morning(seven + 2 * DAY * 1000);
   assert.ok(text.includes('WINNER: B, 7 hours for $10 and the promises. Everyone has seen it since January 22, 2027'), text);
   assert.deepEqual((await s.call('/ab', { method: 'GET' })).data, { home: null, buy: 'B' });
+  const admin = await s.call('/admin', { method: 'GET', headers: { authorization: 'Basic ' + btoa('nick:admin-key') } });
+  assert.match(admin.text, /Homepage note.*one line.*100\.00%.*\$10\.00/s);
+  assert.match(admin.text, /Winner · B.*2\.33%.*\$10\.00/s);
   await event({ test: 'buy', variant: 'A', event: 'visitor' });
   assert.equal(s.db.prepare("SELECT count FROM ab_counts WHERE test = 'buy' AND variant = 'A' AND event = 'visitor'").get().count, 3000, 'counting stops');
 
   s.db.exec('DROP TABLE ab_counts');
   assert.ok((await morning(seven + 3 * DAY * 1000)).includes('PURCHASES'), 'a test problem never costs Nick the email');
+});
+
+const adminGet = s => s.call('/admin', { method: 'GET', headers: { authorization: 'Basic ' + btoa('nick:admin-key') } });
+
+test('dashboard: scoped usage, unrated voices, cached-data failures, private order history and HTML report', async t => {
+  const s = setup({ STRIPE_SECRET_KEY: 'sk_live_fake', REPORT_TO: 'nick@example.com' });
+  s.db.exec(read('worker/donation-goal/schema.sql'));
+  await s.call('/rating', { body: { voice: 'en-GB-SoniaNeural', score: -1 } });
+  await s.call('/rating', { body: { voice: 'hi-IN-AartiNeural', score: 1 } });
+  const to = nowS();
+  const usage = { from: to - 7 * DAY, to, chars: { 'en-GB-RyanNeural': 75, 'en-GB-SoniaNeural': 25 } };
+  const calls = stubFetch(t, () => usage);
+  assert.equal((await s.call('/admin', { method: 'GET' })).status, 401);
+  assert.equal(calls.length, 0);
+  const page = await adminGet(s);
+  assert.equal(page.status, 200);
+  assert.equal(page.headers.get('cache-control'), 'no-store');
+  assert.equal(calls.length, 1);
+  const token = createHmac('sha256', s.env.SERVER_KEY).update('read-aloud/weekly-voice-usage/v1').digest('hex');
+  assert.equal(calls[0].init.headers.Authorization, 'Bearer ' + token);
+  assert.equal(calls[0].init.redirect, 'error');
+  assert.ok(!page.text.includes(token) && !page.text.includes('server-key'));
+  assert.match(page.text, /Ryan<br>.*75\.0%.*Sonia<br>.*25\.0%.*Aarti<br>.*0\.0%/s);
+  assert.match(page.text, /No donations recorded yet/);
+  await worker.scheduled({ cron: '0 11,12 * * *', scheduledTime: Date.UTC(2026, 11, 23, 12) }, s.env);
+  assert.ok(s.mail[0].text.includes('Ryan · English (UK) | 0 | 0 | 75.0%'));
+  assert.match(s.mail[0].html, /<table.*75\.0%.*25\.0%/s);
+  usage.chars = {};
+  assert.match((await adminGet(s)).text, /No shares to calculate/);
+  usage.chars = { 'en-GB-SoniaNeural': -1 };
+  assert.equal(await weeklyUsage(s.env), null);
+  globalThis.fetch = async () => { throw new Error('offline'); };
+  s.db.exec('DROP TABLE donations; DROP TABLE ab_counts');
+  const partial = await adminGet(s);
+  assert.equal(partial.status, 200);
+  for (const item of ['Recent purchases', 'Donation history is unavailable', 'Page test results are unavailable',
+    'Weekly character usage is unavailable', 'Sonia<br>']) assert.ok(partial.text.includes(item), item);
+});
+
+test('dashboard: all gifts by UTC month, gaps, reversals and round boundaries', async t => {
+  const s = setup({ STRIPE_SECRET_KEY: 'sk_live_fake' });
+  s.db.exec(read('worker/donation-goal/schema.sql'));
+  const config = read('worker/donation-goal/wrangler.toml');
+  assert.ok(config.includes('EXPERIMENT_DAYS = "' + ROUND_DAYS + '"') &&
+    config.includes('EXPERIMENT_LAUNCH_UTC = "' + ROUND2_LAUNCH_UTC + '"'));
+  const start = Date.parse(ROUND2_LAUNCH_UTC) / 1000, end = start + ROUND_DAYS * DAY;
+  const put = s.db.prepare('INSERT INTO donations VALUES (?, ?, ?, ?)');
+  put.run('private-gift-1', Date.parse('2026-10-31T23:59:59Z') / 1000, 400, 0);
+  put.run('private-gift-2', start - 1, 100, 0);
+  put.run('private-gift-3', start, 350, 0);
+  put.run('private-gift-4', start + 3, 200, 1);
+  put.run('private-gift-5', end, 250, 0);
+  const h = await donationHistory(s.env, end);
+  assert.deepEqual(h.total, { count: 4, cents: 1100, refunds: 1 });
+  assert.deepEqual(h.months.map(m => [m.key, m.cents]), [
+    ['2027-02', 250], ['2027-01', 0], ['2026-12', 450], ['2026-11', 0], ['2026-10', 400]]);
+  assert.equal(h.gifts[0].created_at, end);
+  const version = scheduledVariant(start * 1000);
+  const event = s.db.prepare('INSERT INTO rotation_events VALUES (?, ?, ?, ?)');
+  event.run(start / 3600 - 1, version, 'view', 200);
+  event.run(start / 3600, version, 'view', 100);
+  event.run(start / 3600, version, 'click', 5);
+  event.run(end / 3600, version, 'view', 300);
+  const a = await appealResults(s.env, h.gifts, end + 10);
+  assert.deepEqual(a.arms.find(r => r.variant === version), { variant: version, views: 100, clicks: 5, count: 1, cents: 350 });
+  assert.equal(a.arms.find(r => r.variant !== version).count, 0);
+  stubFetch(t, () => ({}));
+  t.mock.method(Date, 'now', () => end * 1000);
+  const page = await adminGet(s);
+  assert.match(page.text, /Donation appeal.*5\.00%.*\$3\.50.*10\.000/s);
+  assert.match(page.text, /\$11\.00.*4 gifts.*December 2026.*\$4\.50.*Donation history.*Refunded/s);
+  assert.ok(!page.text.includes('private-gift-'));
 });
 
 test('the buying page lists exactly the packs that are sold', () => {

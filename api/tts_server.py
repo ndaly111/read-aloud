@@ -955,6 +955,37 @@ async def admin_premium(request: Request, token: Optional[str] = None):
     return {"status": premium_engine.status(), "usage": premium_engine.usage()}
 
 
+@app.get("/admin/premium/voice-usage", include_in_schema=False)
+def premium_voice_usage(request: Request):
+    """Only weekly aggregate text lengths for the private credits dashboard."""
+    import hmac
+    from contextlib import closing
+    from datetime import timedelta
+    # The Worker sends a scoped read credential, never the billing or admin key.
+    key = premium_engine.CREDITS_KEY
+    expected = hmac.digest(key.encode(), b"read-aloud/weekly-voice-usage/v1", "sha256").hex()
+    if not key or not hmac.compare_digest(request.headers.get("authorization", "").encode(),
+                                          ("Bearer " + expected).encode()):
+        raise HTTPException(status_code=401, detail="Unauthorized")
+    if not USAGE_DB_PATH:
+        raise HTTPException(status_code=503, detail="Usage unavailable")
+    end = datetime.now(timezone.utc).replace(microsecond=0)
+    start = end - timedelta(days=7)
+    # Index range over stored UTC strings. Count successful generations once,
+    # excluding cache hits and avoiding HD/CJK billing multipliers.
+    try:
+        with closing(sqlite3.connect(USAGE_DB_PATH, timeout=0.5)) as db:
+            rows = db.execute(
+                "SELECT voice, SUM(char_count) FROM tts_requests "
+                "WHERE ts >= ? AND ts < ? AND cache_hit = 0 AND voice GLOB 'premium:*' "
+                "GROUP BY voice", (start.isoformat(), end.isoformat()))
+            chars = {v.removeprefix(premium_engine.PREFIX): n for v, n in rows}
+    except sqlite3.Error:
+        raise HTTPException(status_code=503, detail="Usage unavailable")
+    return JSONResponse({"from": int(start.timestamp()), "to": int(end.timestamp()), "chars": chars},
+                        headers={"Cache-Control": "private, no-store"})
+
+
 @app.post("/admin/premium/resume")
 async def admin_premium_resume(request: Request, token: Optional[str] = None):
     """Clear a tripped leak check after the cause is understood."""
