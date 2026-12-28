@@ -15,24 +15,29 @@ async function optional(name, load) {
   catch { console.warn(name + ' unavailable'); return null; }
 }
 
-export async function weeklyUsage(env) {
+export async function weeklyUsage(env, status = {}) {
   if (!liveFlag(env) || !env.SERVER_KEY) return null;
-  return optional('Weekly voice usage', async () => {
+  try {
     const bytes = new TextEncoder();
     const key = await crypto.subtle.importKey('raw', bytes.encode(env.SERVER_KEY),
       { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
     const signature = await crypto.subtle.sign('HMAC', key, bytes.encode('read-aloud/weekly-voice-usage/v1'));
     const token = Array.from(new Uint8Array(signature), n => n.toString(16).padStart(2, '0')).join('');
     const response = await fetch('https://tts.read-aloud.com/admin/premium/voice-usage', {
-      headers: { Authorization: 'Bearer ' + token }, redirect: 'error', signal: AbortSignal.timeout(4000)
+      // Keep the read credential on this origin. Reject 3xx below without following it.
+      headers: { Authorization: 'Bearer ' + token }, redirect: 'manual', signal: AbortSignal.timeout(4000)
     });
+    status.source = 'HTTP ' + response.status;
     if (!response.ok) return null;
     const { from, to, chars } = await response.json();
     if (!Number.isSafeInteger(to) || !Number.isSafeInteger(from) || to - from !== 7 * DAY ||
         Math.abs(now() - to) > 300 || !chars || typeof chars !== 'object' || Array.isArray(chars) ||
         !Object.values(chars).every(n => Number.isSafeInteger(n) && n >= 0)) return null;
     return { from, to, chars, total: Object.values(chars).reduce((n, count) => n + count, 0) };
-  });
+  } catch (err) {
+    status.source = (status.source || 'connection') + ' ' + err.name;
+    return null;
+  }
 }
 
 // A voice can be popular with paying readers without ever receiving a vote.
@@ -92,10 +97,11 @@ export async function appealResults(env, gifts, t) {
 
 export async function dashboard(env) {
   const t = now();
+  const status = {};
   const donations = liveFlag(env) ? optional('Donation history', () => donationHistory(env, t)) : null;
   const [totals, tests, usage, history, appeal] = await Promise.all([
-    adminTotals(env), optional('Page tests', () => results(env, t)), weeklyUsage(env), donations,
+    adminTotals(env), optional('Page tests', () => results(env, t)), weeklyUsage(env, status), donations,
     donations?.then(h => h && optional('Appeal test', () => appealResults(env, h.gifts, t)))
   ]);
-  return { ...totals, tests, usage, history, appeal, asOf: t };
+  return { ...totals, tests, usage, history, appeal, asOf: t, status };
 }

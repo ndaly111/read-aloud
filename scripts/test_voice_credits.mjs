@@ -604,7 +604,8 @@ test('dashboard: scoped usage, unrated voices, cached-data failures, private ord
   assert.equal(calls.length, 1);
   const token = createHmac('sha256', s.env.SERVER_KEY).update('read-aloud/weekly-voice-usage/v1').digest('hex');
   assert.equal(calls[0].init.headers.Authorization, 'Bearer ' + token);
-  assert.equal(calls[0].init.redirect, 'error');
+  assert.equal(calls[0].init.redirect, 'manual');
+  assert.equal(page.headers.get('X-Voice-Usage'), 'ok');
   assert.ok(!page.text.includes(token) && !page.text.includes('server-key'));
   assert.match(page.text, /Ryan<br>.*75\.0%.*Sonia<br>.*25\.0%.*Aarti<br>.*0\.0%/s);
   assert.match(page.text, /No donations recorded yet/);
@@ -615,6 +616,10 @@ test('dashboard: scoped usage, unrated voices, cached-data failures, private ord
   assert.match((await adminGet(s)).text, /No shares to calculate/);
   usage.chars = { 'en-GB-SoniaNeural': -1 };
   assert.equal(await weeklyUsage(s.env), null);
+  globalThis.fetch = async () => Response.redirect('https://other.invalid/', 302);
+  const redirected = await adminGet(s);
+  assert.equal(redirected.headers.get('X-Voice-Usage'), 'HTTP 302');
+  assert.match(redirected.text, /Weekly character usage is unavailable/);
   globalThis.fetch = async () => { throw new Error('offline'); };
   s.db.exec('DROP TABLE donations; DROP TABLE ab_counts');
   const partial = await adminGet(s);

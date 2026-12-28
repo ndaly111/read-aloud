@@ -171,8 +171,11 @@ async function admin(request, env, path) {
     return new Response('Password needed', { status: 401, headers: { 'www-authenticate': 'Basic realm="Voice credits"' } });
   }
   if (path === '/admin' && request.method === 'GET') {
-    return new Response(adminPage(env, await dashboard(env)),
-      { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } });
+    const data = await dashboard(env);
+    return new Response(adminPage(env, data), { headers: {
+      'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store',
+      'X-Voice-Usage': data.usage ? 'ok' : (data.status.source || 'disabled')
+    } });
   }
   // Send the morning report now (testing). JSON-only like /admin/move.
   if (path === '/admin/report' && request.method === 'POST') {
