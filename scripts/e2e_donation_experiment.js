@@ -5,6 +5,7 @@ const path = require('node:path');
 const assert = require('node:assert/strict');
 const { chromium } = require('playwright');
 const root = path.join(__dirname, '..');
+const supportUrl = 'https://buymeacoffee.com/readaloud';
 const server = http.createServer((req, res) => {
   const pathname = new URL(req.url, 'http://localhost').pathname;
   const file = path.resolve(root, '.' + (pathname === '/' ? '/index.html' : pathname));
@@ -50,7 +51,9 @@ const goal = () => ({ ready: true, experiment_active: true, experiment_id: 'supp
           sessionStorage.setItem('ra_support_exp_202610', 'C');
         }
       }, { consent, blocked });
-      await page.route('**/*', async route => {
+      // Intercept new tabs too, including the first request from a support link.
+      await context.route('**/*', async route => {
+        if (route.request().url() === supportUrl) return route.fulfill({ contentType: 'text/html', body: 'Support' });
         const host = new URL(route.request().url()).hostname;
         if (host === 'read-aloud-donation-goal.ndaly111.workers.dev') {
           if (new URL(route.request().url()).pathname === '/event') {
@@ -66,6 +69,13 @@ const goal = () => ({ ready: true, experiment_active: true, experiment_id: 'supp
       await page.goto(url);
       return { page, context, errors, beacons };
     }
+    async function checkSupportLink(page) {
+      const link = page.getByRole('link', { name: /buy me a coffee/i });
+      assert.equal(await link.getAttribute('href'), supportUrl);
+      const [tab] = await Promise.all([page.waitForEvent('popup'), link.click()]);
+      assert.equal(tab.url(), supportUrl);
+      await tab.close();
+    }
     const a = await scenario({ variant: 'A' });
     await a.page.waitForFunction(() => document.querySelector('#supportBar').dataset.donationVariant === 'A');
     const original = await a.page.locator('#supportBar .msg').textContent();
@@ -74,15 +84,17 @@ const goal = () => ({ ready: true, experiment_active: true, experiment_id: 'supp
     assert.equal(await a.page.locator('.coffeeBtn').textContent(), 'Buy me a coffee');
     await a.page.waitForTimeout(250);
     assert.deepEqual(a.beacons, [{ experiment_id: 'support_goal_2026_10t', variant: 'A', event: 'view' }]);
+    await checkSupportLink(a.page);
+    await a.page.goto(url + 'about.html');
+    await checkSupportLink(a.page);
     const b = await scenario({ consent: 'accepted' });
     await b.page.waitForFunction(() => document.querySelector('progress')?.value === 4250);
     assert((await b.page.locator('.support-goal__totals').textContent()).endsWith('$42.50 of $50'));
     assert.equal(await b.page.locator('.support-goal__progress').getAttribute('max'), '5000');
-    assert.equal(await b.page.locator('.coffeeBtn').getAttribute('href'), 'https://coff.ee/readaloud');
     assert.equal(await b.page.evaluate(() => localStorage.getItem('ra_support_exp_202610')), null);
     assert.equal(await b.page.evaluate(() => sessionStorage.getItem('ra_support_exp_202610')), null);
     assert.equal((await b.page.evaluate(() => testEvents.filter(event => event[1] === 'donation_experiment_view'))).length, 1);
-    await b.page.locator('.coffeeBtn').dispatchEvent('click');
+    await checkSupportLink(b.page);
     assert.equal((await b.page.evaluate(() => testEvents.filter(event => event[1] === 'donation_experiment_click'))).length, 1);
     // The experiment's own aggregate counter receives one view and one click, no identifiers.
     await b.page.waitForFunction(() => true);
@@ -150,7 +162,7 @@ const goal = () => ({ ready: true, experiment_active: true, experiment_id: 'supp
       assert.equal(await targetOnly.page.locator('.support-goal__totals').textContent(),
         "This month's goal: " + (variant === 'B' ? '$50' : '$100'));
       assert.equal(await targetOnly.page.locator('.coffeeBtn').textContent(), 'Support Read-Aloud');
-      assert.equal(await targetOnly.page.locator('.coffeeBtn').getAttribute('href'), 'https://coff.ee/readaloud');
+      assert.equal(await targetOnly.page.locator('.coffeeBtn').getAttribute('href'), supportUrl);
       assert.equal((await targetOnly.page.evaluate(() => testEvents.filter(event => event[1] === 'donation_experiment_view'))).length, 1);
       assert.equal(await targetOnly.page.locator('#supportBar').evaluate(el => el.scrollWidth > el.clientWidth + 1), false);
       assert.deepEqual(targetOnly.errors, []);

@@ -344,7 +344,7 @@ October 7, 2026 — Inspected the rendered live homepage at
 https://read-aloud.com/ and its existing support link. The slim cream/red
 support strip sits below the navigation and above the reading tool. The
 current homepage shows the original appeal without monthly progress.
-The link https://coff.ee/readaloud resolves to the creator profile
+At the time, the coff.ee short link resolved to the creator profile
 https://buymeacoffee.com/readaloud, which links back to Read-aloud.com.
 All three variants retain this existing payment destination. The $50/$100
 figures are monthly fundraising targets; visitors select their own gift amount
@@ -356,6 +356,12 @@ reconciliation before inclusion. Public supporter counts and messages are not
 a source of verified current-month dollar totals. The inspected public BMC
 session is signed out; the payment ledger, dashboard webhook configuration,
 account receipts and completed-donation attribution remain unverified.
+
+December 27, 2026 — The short link returned HTTP 500 after a reader
+reported a broken button. All homepage variants and the About page now
+link directly to https://buymeacoffee.com/readaloud. The same support
+form loaded in a new tab. Click counts during the outage may include
+visitors who never reached the form. The outage start time is unknown.
 
 ## Backend deployment record
 
