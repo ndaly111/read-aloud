@@ -100,6 +100,61 @@ function harness(kind, inputText = text) {
 }
 
 (async () => {
+  // Real fetch path, synthetic clock and audio. No remote traffic.
+  {
+    const h = harness('timed'), c = h.ctx;
+    vm.runInContext(section('function replenishSpeech(', '// Play one fetched segment'), c);
+    const begin = (duration, speed = 1, hidden = false, id = voice) => {
+      const segments = Array.from({length: 6}, (_, i) => ({text: 'x'.repeat(1200), start: i * 1200}));
+      c.document = {hidden};
+      c.currentAudio = {duration, currentTime: 0, playbackRate: speed};
+      c.isSpeaking = true; c.isPaused = false;
+      c.timed = {segments, i:0, curSeg:segments[0], queued:new WeakSet(), voiceId:id, seekChar:null};
+      return c.timed;
+    };
+    const fill = () => c.replenishSpeech(c.timed, c.currentAudio);
+    const actual = c.ensureTimedSegment;
+    const calls = [];
+    c.ensureTimedSegment = seg => { calls.push(seg); seg.fetching = true; };
+    begin(80); fill(); fill();
+    assert.equal(calls.length, 1, 'Only next section on a long foreground clip');
+    c.currentAudio.playbackRate = 4; fill();
+    assert.equal(calls.length, 2, 'More headroom at high speed');
+    c.document.hidden = true; fill();
+    assert.equal(calls.length, 4, 'Prepare for screen lock');
+    calls.length = 0;
+    begin(5, 4, true, 'premium:example'); fill();
+    assert.equal(calls.length, 1, 'Never increase paid prefetch');
+    calls.length = 0;
+    begin(5, 4, true); c.isPaused = true; fill();
+    c.isPaused = false; c.timed.seekChar = 3000; fill();
+    assert.equal(calls.length, 0);
+    c.noteTtsFailure(primary); c.noteTtsSuccess(backup);
+    begin(100); fill();
+    assert.equal(calls.length, 0, 'Defer speculative Render while plenty is buffered');
+    h.advance(30000); c.currentAudio.currentTime = 30; fill();
+    assert.equal(calls.length, 1); assert.equal(h.order()[0], primary);
+    c.noteTtsFailure(primary); begin(100); c.document.hidden = true; fill();
+    assert.equal(calls.length, 2, 'Screen lock bypasses deferral');
+    c.noteTtsSuccess(primary);
+    c.ensureTimedSegment = actual;
+    const first = begin(80);
+    h.replies.push(503); fill();
+    const pending = first.segments[1].fetching;
+    c.timed = null;
+    await assert.rejects(pending, /Obsolete prefetch/);
+    assert.equal(h.requests.length, 1, 'No backup after Stop');
+    c.noteTtsSuccess(primary);
+    const second = begin(80);
+    second.segments[1].text = text;
+    h.replies.push(503,200); fill();
+    const needed = actual(second.segments[1], voice, 'export');
+    c.timed = null;
+    await needed;
+    assert.equal(h.requests.at(-1).host, backup, 'Export retains failover after Stop');
+    assert.ok(second.segments[1].blob);
+    console.log('PASS adaptive buffer, speed, screen lock, pause, seek, paid cap, cooldown, Stop and shared export');
+  }
   for (const kind of ['timed', 'mp3']) {
     for (const failure of [504, 502, 503, 530, 429, 'abort']) {
       const h = harness(kind);

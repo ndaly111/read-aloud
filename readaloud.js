@@ -15,7 +15,7 @@ const TTS_ENDPOINTS = [
 let activeTtsUrl = TTS_ENDPOINTS[0];
 const PAID_PREFIX = 'premium:';   // what the voice server calls a paid voice
 const isPaidVoiceId = (voiceId) => typeof voiceId === 'string' && voiceId.startsWith(PAID_PREFIX);
-const READER_BUILD = '20261227a';
+const READER_BUILD = '20270101a';
 let ttsRequestSequence = 0;
 
 // Do not let one hung connection turn failover into a multi-minute wait. The
@@ -1026,8 +1026,8 @@ function segmentTextWithOffsets(text, maxLen) {
 }
 
 // Fetch one complete timed segment: audio (base64 MP3) + word anchors.
-async function fetchTimedSegment(seg, voiceId, label) {
-  return isPaidVoiceId(voiceId) ? fetchPaidOrFree(seg, voiceId, label) : fetchFreeSegment(seg, voiceId, label);
+async function fetchTimedSegment(seg, voiceId, label, work) {
+  return isPaidVoiceId(voiceId) ? fetchPaidOrFree(seg, voiceId, label) : fetchFreeSegment(seg, voiceId, label, work);
 }
 
 /* ---------- Paid voices ---------- */
@@ -1143,7 +1143,7 @@ async function fetchPaidOrFree(seg, voiceId, label) {
   return seg;
 }
 
-async function fetchFreeSegment(seg, voiceId, label) {
+async function fetchFreeSegment(seg, voiceId, label, work) {
   // Try the last-known-good endpoint first, then any other configured endpoint —
   // so a mini-PC outage fails over to Render instead of dropping to a browser voice
   // (which can't be downloaded). Missing endpoints fail cleanly as well.
@@ -1163,6 +1163,14 @@ async function fetchFreeSegment(seg, voiceId, label) {
     if (engine === 'backup' && (all404 || !primaryAnswered)) break;
     for (let attempt = 1; attempt <= (engine === 'backup' ? 1 : 2); attempt++) {
       if (attempt > 1) await new Promise(r => setTimeout(r, 800 * attempt));
+      // Don't initiate a metered retry after Stop or a seek away. An export
+      // or playback waiting on this same promise always takes precedence.
+      if (work?.session && (timed !== work.session || !isSpeaking ||
+          !timed.segments.slice(timed.i, timed.i + 5).includes(seg) ||
+          (timed.seekChar != null && segIndexForChar(timed.seekChar) !== timed.i))) {
+        work.session.queued.delete(seg);
+        throw new Error('Obsolete prefetch');
+      }
       let timeout;
       const started = Date.now();
       const details = { endpoint: engine === 'backup' ? 'primary-backup'
@@ -1206,6 +1214,9 @@ async function fetchFreeSegment(seg, voiceId, label) {
           throw ttsValidationError('incomplete-audio', 'voice server returned incomplete audio');
         }
         Object.assign(seg, decoded);
+        seg.audioSeconds = Number.isFinite(d.duration_ms) && d.duration_ms > 0
+          ? d.duration_ms / 1000 : seg.blob.size / 6000; // 48 kbps Edge MP3
+        seg.fetchSeconds = (Date.now() - started) / 1000;
         details.stage = 'complete';
         details.request_ms = Date.now() - started;
         if (lastErr || activeTtsUrl !== url) {
@@ -1252,7 +1263,7 @@ async function fetchFreeSegment(seg, voiceId, label) {
 
 // Playback and exports can share the same in-flight segment. A completed old
 // request only updates its own segment, never a newer document's session.
-function ensureTimedSegment(seg, voiceId, label) {
+function ensureTimedSegment(seg, voiceId, label, session = null) {
   if (seg.blob) return Promise.resolve(seg);
   if (seg.unreadable) {
     // Already answered: the voice has nothing to say here. Do not ask again.
@@ -1260,10 +1271,16 @@ function ensureTimedSegment(seg, voiceId, label) {
     known.catch(() => {});
     return known;
   }
-  if (seg.fetching) return seg.fetching;
-  const request = fetchTimedSegment(seg, voiceId, label);
+  if (seg.fetching) {
+    if (!session && seg.work) seg.work.session = null;
+    return seg.fetching;
+  }
+  const work = seg.work = { session };
+  const request = fetchTimedSegment(seg, voiceId, label, work);
   seg.fetching = request;
-  const clear = () => { if (seg.fetching === request) seg.fetching = null; };
+  const clear = () => {
+    if (seg.fetching === request) { seg.fetching = null; seg.work = null; }
+  };
   request.then(clear, clear); // handle background failures without swallowing them
   return request;
 }
@@ -1400,6 +1417,7 @@ async function useTimedNeuralSpeech(voiceId) {
 
   const session = timed = {
     voiceId, segments, i: 0, seekChar: null, curSeg: null,
+    queued: new WeakSet(),
     posKey: POSITION_LS_PREFIX + hashText(text),
   };
   const ownsSession = () => isSpeaking && timed === session;
@@ -1477,18 +1495,6 @@ async function useTimedNeuralSpeech(voiceId) {
       }
       if (!ownsSession()) return;
 
-      // Keep the next FOUR segments (~5 min of audio) in flight while this one
-      // plays, so a slow synthesis, a backup-engine render, or a throttled
-      // screen-off retry doesn't leave a gap. A paid voice fetches only the
-      // next one: every fetched segment is charged, and stopping early should
-      // not have paid for minutes nobody heard.
-      for (const k of isPaidVoiceId(voiceId) ? [1] : [1, 2, 3, 4]) {
-        const nxt = segments[timed.i + k];
-        if (nxt && !nxt.blob && !nxt.fetching && !nxt.unreadable) {
-          ensureTimedSegment(nxt, voiceId, `${timed.i + k + 1}/${segments.length}`);
-        }
-      }
-
       // A seek that arrived during the fetch may point at a different segment.
       if (timed.seekChar != null && segIndexForChar(timed.seekChar) !== timed.i) continue;
 
@@ -1563,6 +1569,33 @@ async function useTimedNeuralSpeech(voiceId) {
   }
 }
 
+// Size the queue in seconds of listening time. Protect rapid playback,
+// short segments and locked screens without fetching five minutes by default.
+function replenishSpeech(s, audio) {
+  if (!s || s !== timed || !isSpeaking || isPaused || s.seekChar != null ||
+      !s.curSeg || s.segments[s.i] !== s.curSeg || audio !== currentAudio) return;
+  const speed = audio.playbackRate || 1;
+  const duration = Number.isFinite(audio.duration) && audio.duration > 0
+    ? audio.duration : s.curSeg.audioSeconds || s.curSeg.text.length / 18;
+  let seconds = Math.max(0, duration - audio.currentTime) / speed;
+  const target = document.hidden ? 120 : Math.min(90, Math.max(45, 2 * (s.curSeg.fetchSeconds || 0)));
+  const cap = isPaidVoiceId(s.voiceId) ? 1 : 4;
+  // If a full backup deadline still fits, let the primary's cooldown
+  // expire. Recheck on timeupdate, speed changes and screen lock.
+  if (cap > 1 && !document.hidden && seconds > Math.max(60, target) &&
+      ttsUrlOrder()[0] !== TTS_ENDPOINTS[0]) return;
+  for (let k = 1; k <= cap; k++) {
+    const next = s.segments[s.i + k];
+    if (!next || (k > 1 && seconds >= target)) break;
+    if (next.unreadable) continue;
+    if (!next.blob && !next.fetching && !s.queued.has(next)) {
+      s.queued.add(next);
+      ensureTimedSegment(next, s.voiceId, `${s.i + k + 1}/${s.segments.length}`, s);
+    }
+    if (next.blob || next.fetching) seconds += (next.audioSeconds || next.text.length / 18) / speed;
+  }
+}
+
 // Play one fetched segment on the shared (gesture-unlocked) element.
 function playTimedSegment(seg, startAtSec) {
   return new Promise((resolve, reject) => {
@@ -1577,6 +1610,11 @@ function playTimedSegment(seg, startAtSec) {
     audio.playbackRate = +rateSlider.value; // live tempo; audio is natural-rate
     currentAudio = audio;
     timed.curSeg = seg;
+    const session = timed;
+    const refill = () => replenishSpeech(session, audio);
+    audio.ontimeupdate = refill;
+    audio.addEventListener('ratechange', refill);
+    document.addEventListener('visibilitychange', refill);
 
     let done = false;
     let lastT = -1;
@@ -1585,6 +1623,8 @@ function playTimedSegment(seg, startAtSec) {
     function settle(fn, arg) {
       if (done) return;
       done = true;
+      document.removeEventListener('visibilitychange', refill);
+      audio.removeEventListener('ratechange', refill);
       pausePlaybackClock();
       clearInterval(watchdog);
       audioResolve = null;
@@ -1622,6 +1662,7 @@ function playTimedSegment(seg, startAtSec) {
     audio.onplaying = () => {
       if (!done && currentAudio === audio) {
         startPlaybackClock();
+        refill();
         globalThis.readerDiagnostics?.record('playing');
       }
     };
